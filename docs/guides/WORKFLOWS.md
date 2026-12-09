@@ -36,6 +36,9 @@ Start a line with `?` and it is optional: if it fails the workflow carries on (`
 
 Elements inside open shadow roots and same-origin frames are found too. A page from another origin inside a frame cannot be reached (browsers forbid it).
 
+## When a page closes
+A page can start a workflow by itself when it closes: page settings > Behaviour > *When this page closes* (it can also be set for every new page in Settings > Page settings > *Defaults for new pages*). It starts whoever closes the page: you, a hang-up timer, the notification, or another workflow. It does not start when the page was only unpinned or TurboBox was stopped, and it does not start while it is already running, so a workflow that closes pages itself (`close`, `hangup`, `close others`) never sets itself off again. The master switch for workflows applies as usual.
+
 ## When it runs
 - **Timed**: pick the time (shown the way your phone shows time, with AM/PM unless it is set to 24 hours) and the days. The phone does not have to be awake: Android wakes it at that time (allow **exact alarms** so it is on time, not minutes late), TurboBox opens the page and starts clicking. A notification says it is running.
 - **Run now** on the workflow's card, or **Save and run now** in the editor, brings the page to the front and shows the log live (in the editor); use it to try a workflow before you trust it with an alarm. Because the page is on screen, a recording it starts gets the full picture.

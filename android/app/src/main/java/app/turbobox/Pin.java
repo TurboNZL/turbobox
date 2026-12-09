@@ -19,7 +19,6 @@ final class Pin {
     boolean cursorMode;     // drive the page with a pointer (trackpad style) instead of touching it directly
     boolean shrinkOnType = true; // typing shrinks the page area to the space the keyboard leaves
     boolean noAdblock;      // this page is exempt from ad blocking
-    int identity;           // what desktop pages say they are: 0 Chrome on Linux (default), 1 Chrome on Windows, 2 Edge on Windows, 3 Chrome on a Mac
     boolean confirmClose;   // ask before closing this page (off by default)
     float volume = 1f;      // 0..2, gain on the page's audio
     int recordMode;         // recording when the page opens: 0 = follow the default in Settings, 1 = always, 2 = never
@@ -37,6 +36,7 @@ final class Pin {
     boolean wfSize;               // while a workflow records this page it has its own fixed size (below), whatever happens on screen
     int wfPageWidth = 1280;       // that size: the virtual screen width in CSS pixels
     float wfZoom = 1f;            // ... the zoom
+    String closeWorkflow = "";    // a workflow (its id) that starts when this page closes ("" = none)
     int wfAspect = 1;             // ... and the shape of the picture (index into ASPECTS; 0 = the phone's own portrait screen)
 
     /** Shapes a page can be forced into: label, width, height. The first means "no forced shape". */
@@ -53,11 +53,29 @@ final class Pin {
         return new Pin(UUID.randomUUID().toString().substring(0, 8), name, url);
     }
 
+    /** The id of the template that holds the settings every new page starts with (Settings > Page settings). Never a real page. */
+    static final String TEMPLATE_ID = "defaults";
+
+    /** A new page that starts with the given template's settings (everything but its identity: id, name, address, profile, privacy of the session). */
+    static Pin createFrom(Pin template, String name, String url) {
+        Pin p = create(name, url);
+        if (template == null) return p;
+        try {
+            JSONObject o = template.toJson();
+            o.put("id", p.id).put("name", name).put("url", url).remove("profile");
+            Pin made = fromJson(o);
+            made.profileId = p.profileId;
+            return made;
+        } catch (JSONException e) {
+            return p;
+        }
+    }
+
     JSONObject toJson() {
         try {
             return new JSONObject().put("id", id).put("name", name).put("url", url)
                     .put("zoom", zoom).put("volume", volume).put("recordMode", recordMode)
-                    .put("allowMic", allowMic).put("allowCamera", allowCamera).put("aspect", aspect).put("zoomMini", zoomMini).put("aspectMini", aspectMini).put("mobile", mobile).put("pageWidth", pageWidth).put("confirmClose", confirmClose).put("noAdblock", noAdblock).put("identity", identity).put("shrinkOnType", shrinkOnType).put("cursorMode", cursorMode).put("allowDrm", allowDrm).put("profile", profileId).put("barOverlay", barOverlay).put("wfSize", wfSize).put("wfPageWidth", wfPageWidth).put("wfZoom", wfZoom).put("wfAspect", wfAspect);
+                    .put("allowMic", allowMic).put("allowCamera", allowCamera).put("aspect", aspect).put("zoomMini", zoomMini).put("aspectMini", aspectMini).put("mobile", mobile).put("pageWidth", pageWidth).put("confirmClose", confirmClose).put("noAdblock", noAdblock).put("shrinkOnType", shrinkOnType).put("cursorMode", cursorMode).put("allowDrm", allowDrm).put("profile", profileId).put("barOverlay", barOverlay).put("wfSize", wfSize).put("wfPageWidth", wfPageWidth).put("wfZoom", wfZoom).put("wfAspect", wfAspect).put("closeWorkflow", closeWorkflow);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -78,10 +96,10 @@ final class Pin {
         p.wfPageWidth = Math.max(800, Math.min(3840, o.optInt("wfPageWidth", p.pageWidth)));
         p.wfZoom = Math.max(0.5f, Math.min(3f, (float) o.optDouble("wfZoom", p.zoom)));
         p.wfAspect = Math.max(0, Math.min(ASPECTS.length - 1, o.optInt("wfAspect", 1)));
+        p.closeWorkflow = o.optString("closeWorkflow", "");
         p.shrinkOnType = o.optBoolean("shrinkOnType", true);
         p.confirmClose = o.optBoolean("confirmClose", false);
         p.noAdblock = o.optBoolean("noAdblock", false);
-        p.identity = Math.max(0, Math.min(3, o.optInt("identity", 0)));
         p.cursorMode = o.optBoolean("cursorMode", false);
         p.allowDrm = o.optBoolean("allowDrm", true);
         p.profileId = o.optString("profile", Profiles.DEFAULT);

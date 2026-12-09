@@ -30,6 +30,8 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             {"ko-KR", "Korean"}, {"zh-CN", "Chinese (Mandarin)"}, {"hi-IN", "Hindi"}, {"ar-SA", "Arabic"}, {"tr-TR", "Turkish"}};
     private static final int[] KEEP_RUNS = {1, 2, 3, 5, 8, 12};
 
+    private static int lastTab;     // 0 Settings, 1 Page settings
+    private boolean animateTab = true;
     private int pendingRotation = -1;
     private LinearLayout body;
     private TextView updateStatus;
@@ -71,6 +73,10 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
 
     private void render() {
         body.removeAllViews();
+        LinearLayout appCol = new LinearLayout(this);
+        appCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout pagesCol = new LinearLayout(this);
+        pagesCol.setOrientation(LinearLayout.VERTICAL);
         // Standby
         LinearLayout standby = Ui.card(this);
         Switch sw = Ui.toggle(this);
@@ -85,7 +91,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         standby.addView(sw);
         standby.addView(Ui.hint(this, "Keeps TurboBox ready in the background (one small notification, almost no battery). "
                 + "Needed so a workflow that starts while the phone is locked is allowed to use the microphone."), Ui.lp(this, 6, 0));
-        body.addView(standby, Ui.lp(this, 4, 0));
+        appCol.addView(standby, Ui.lp(this, 4, 0));
 
         // Battery and alarms
         LinearLayout power = Ui.card(this);
@@ -109,7 +115,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
                     Uri.parse("package:" + getPackageName()))));
             power.addView(fix, Ui.lp(this, 0, 0));
         }
-        body.addView(power, Ui.lp(this, 12, 0));
+        appCol.addView(power, Ui.lp(this, 12, 0));
 
         // Sound
         LinearLayout sound = Ui.card(this);
@@ -167,7 +173,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         sound.addView(headset);
         sound.addView(Ui.hint(this, "TurboBox keeps hold of the button while a page is open (or Standby is on), so a music app left over from earlier "
                 + "does not get it instead."), Ui.lp(this, 0, 0));
-        body.addView(sound, Ui.lp(this, 12, 0));
+        appCol.addView(sound, Ui.lp(this, 12, 0));
 
         // Ad blocking
         LinearLayout ads = Ui.card(this);
@@ -199,7 +205,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             });
             ads.addView(upd, Ui.lp(this, 4, 0));
         }
-        body.addView(ads, Ui.lp(this, 12, 0));
+        pagesCol.addView(ads, Ui.lp(this, 12, 0));
 
         // Top bar
         LinearLayout bar = Ui.card(this);
@@ -235,7 +241,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             row.addView(down, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
             bar.addView(row);
         }
-        body.addView(bar, Ui.lp(this, 12, 0));
+        pagesCol.addView(bar, Ui.lp(this, 12, 0));
 
         // Mini window buttons
         LinearLayout pipCard = Ui.card(this);
@@ -260,7 +266,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             });
             pipCard.addView(row);
         }
-        body.addView(pipCard, Ui.lp(this, 12, 0));
+        pagesCol.addView(pipCard, Ui.lp(this, 12, 0));
 
         // The session screen
         LinearLayout screen = Ui.card(this);
@@ -277,25 +283,6 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             }
         });
         screen.addView(keep, Ui.lp(this, 8, 2));
-        Switch hold = Ui.toggle(this);
-        hold.setText("Keep playing when another app starts");
-        hold.setTextColor(Ui.TEXT);
-        hold.setChecked(Prefs.holdPlayback(this));
-        hold.setOnCheckedChangeListener((b, on) -> {
-            Prefs.setHoldPlayback(this, on);
-            for (Session s : Sessions.active()) s.refreshHoldPlayback();
-        });
-        screen.addView(hold, Ui.lp(this, 8, 2));
-        screen.addView(Ui.hint(this, "Off: another app that starts playing (a video app, say) can pause your page, as on any phone. On: TurboBox "
-                + "starts the page again, which takes the sound back and pauses the other app. A pause you ask for yourself is never undone."), Ui.lp(this, 2, 2));
-        Switch vlock = Ui.toggle(this);
-        vlock.setText("The page lock shows the page");
-        vlock.setTextColor(Ui.TEXT);
-        vlock.setChecked(Prefs.visibleLock(this));
-        vlock.setOnCheckedChangeListener((b, on) -> Prefs.setVisibleLock(this, on));
-        screen.addView(vlock, Ui.lp(this, 8, 2));
-        screen.addView(Ui.hint(this, "On: a locked page stays in view (a video can be watched) with the two circles over it. Off: a locked page "
-                + "goes black, for a pocket. Either way touches do nothing until both circles are held. Takes effect the next time you lock."), Ui.lp(this, 2, 2));
         Switch pd = Ui.toggle(this);
         pd.setText("Pages live on a private display");
         pd.setChecked(Prefs.privateDisplay(this));
@@ -364,7 +351,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         screen.addView(Ui.hint(this, "Each orientation remembers its own arrangement of the pages; until you arrange one, it starts stacked or as a grid."), Ui.lp(this, 0, 6));
         screen.addView(Ui.hint(this, "Sites like YouTube pause a video when the browser says nobody can see the page. With this on, the page "
                 + "is told it is visible and is kept on a private display of its own while the screen is off, so it carries on."), Ui.lp(this, 0, 8));
-        body.addView(screen, Ui.lp(this, 12, 0));
+        pagesCol.addView(screen, Ui.lp(this, 12, 0));
 
         // Recording buffer
         LinearLayout buffer = Ui.card(this);
@@ -392,7 +379,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         buffer.addView(Ui.hint(this, String.format(Locale.US, "Using %d MB now. At these settings a minute is roughly %.1f MB, so "
                 + "%s is roughly %d MB.", mb, perMin, minutesText(Prefs.bufferMinutes(this)), Math.round(perMin * Prefs.bufferMinutes(this)))),
                 Ui.lp(this, 6, 0));
-        body.addView(buffer, Ui.lp(this, 12, 0));
+        appCol.addView(buffer, Ui.lp(this, 12, 0));
 
         // Site data
         LinearLayout sites = Ui.card(this);
@@ -401,67 +388,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         TextView openSites = Ui.pill(this, "Manage site data", Ui.GREEN);
         openSites.setOnClickListener(v -> startActivity(new Intent(this, SiteDataActivity.class)));
         sites.addView(openSites);
-        body.addView(sites, Ui.lp(this, 12, 0));
-
-        // AI for cutting recordings and making recaps
-        LinearLayout ai = Ui.card(this);
-        ai.addView(Ui.text(this, "AI for cutting and recaps", 17f, Ui.TEXT, "sans-serif-medium"));
-        ai.addView(Ui.hint(this, "Lets Recordings make a recap (title, important points, chapters) and cut a short video, using a free AI service of "
-                + "your choice. Only the caption text is sent, never the video or the sound. Free tiers may log or learn from what you send (see each "
-                + "service's terms). Save more than one key and the next is tried when a service is at its limit. Off, you can still paste into any AI chat by hand."), Ui.lp(this, 4, 8));
-        Switch allow = Ui.toggle(this);
-        allow.setText("Allow sending captions to these services");
-        allow.setTextColor(Ui.TEXT);
-        allow.setChecked(AiKeys.allowSend(this));
-        allow.setOnCheckedChangeListener((b, on) -> AiKeys.setAllowSend(this, on));
-        ai.addView(allow, Ui.lp(this, 0, 6));
-        List<AiKeys.Key> keys = AiKeys.all(this);
-        AiKeys.Key inUse = AiKeys.current(this);
-        if (keys.isEmpty()) {
-            ai.addView(Ui.hint(this, "No key yet."), Ui.lp(this, 4, 4));
-        } else {
-            ai.addView(Ui.hint(this, "Key in use first (tap another to make it first)."), Ui.lp(this, 4, 2));
-        }
-        for (AiKeys.Key k : keys) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            boolean on = inUse != null && inUse.label.equals(k.label);
-            TextView name = Ui.text(this, (on ? "\u25CF  " : "\u25CB  ") + k.describe() + "\n" + k.masked() + "  -  " + k.modelName(), 15f, on ? Ui.GREEN : Ui.TEXT, "sans-serif");
-            name.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-            name.setOnClickListener(v -> {
-                AiKeys.use(this, k.label);
-                render();
-            });
-            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView del = Ui.pill(this, "Remove", Ui.RED);
-            del.setOnClickListener(v -> new DimBuilder(this).setTitle("Remove this key?")
-                    .setMessage("It is only forgotten here. It keeps working in anything else that uses it.")
-                    .setPositiveButton("Remove", (d2, w2) -> {
-                        AiKeys.remove(this, k.label);
-                        render();
-                    }).setNegativeButton("Keep", null).show());
-            row.addView(del);
-            ai.addView(row);
-        }
-        TextView addKey = Ui.pill(this, "Add a key (Groq, OpenRouter, Gemini or another)", Ui.GREEN);
-        addKey.setOnClickListener(v -> chooseProvider());
-        ai.addView(addKey, Ui.lp(this, 8, 0));
-        if (inUse != null) {
-            TextView test = Ui.pill(this, "Test the first key", 0);
-            test.setOnClickListener(v -> testKey(inUse));
-            ai.addView(test, Ui.lp(this, 8, 0));
-            ai.addView(choiceRow("Model for the first key", inUse.modelName(), () -> chooseModel(inUse)), Ui.lp(this, 8, 0));
-        }
-        boolean aicore = false;
-        try {
-            getPackageManager().getPackageInfo("com.google.android.aicore", 0);
-            aicore = true;
-        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
-            // Not installed.
-        }
-        ai.addView(Ui.hint(this, "On-device AI (Android AICore): " + (aicore ? "installed in this profile." : "not found in this profile (a work profile has its own apps).")
-                + " Using it is not built yet."), Ui.lp(this, 8, 0));
-        body.addView(ai, Ui.lp(this, 12, 0));
+        appCol.addView(sites, Ui.lp(this, 12, 0));
 
         // Privacy: this install never touches the microphone / camera
         LinearLayout pv = Ui.card(this);
@@ -497,7 +424,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             Sessions.privacyChanged();
         });
         pv.addView(nc, Ui.lp(this, 8, 4));
-        body.addView(pv, Ui.lp(this, 12, 0));
+        appCol.addView(pv, Ui.lp(this, 12, 0));
 
         // Debug: the global settings as text
         LinearLayout dbg = Ui.card(this);
@@ -511,31 +438,6 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
         });
         dbg.addView(copyCfg, Ui.lp(this, 4, 0));
-        TextView probe = Ui.pill(this, "Test a site with each browser identity", 0);
-        probe.setOnClickListener(v -> {
-            final EditText address = new EditText(this);
-            address.setText("https://example.com/");
-            address.setSingleLine(true);
-            new DimBuilder(this).setTitle("Which address?")
-                    .setMessage("It is loaded once as each browser identity in a clean temporary profile (about two minutes). The result shows which "
-                            + "ones the site accepts.")
-                    .setView(address)
-                    .setPositiveButton("Test", (d, which) -> {
-                        String u = Pin.normalizeUrl(address.getText().toString());
-                        if (u == null) {
-                            Toast.makeText(this, "That is not an address", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        Toast.makeText(this, "Testing - stay in the app", Toast.LENGTH_LONG).show();
-                        SiteProbe.run(this, u, report -> new DimBuilder(this).setTitle("Result for " + u).setMessage(report)
-                                .setPositiveButton("Copy", (d2, w2) -> {
-                                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Site test", "Result for " + u + "\n" + report));
-                                    Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-                                }).setNegativeButton("Close", null).show());
-                    }).setNegativeButton("Cancel", null).show();
-        });
-        dbg.addView(probe, Ui.lp(this, 8, 0));
         TextView check = Ui.pill(this, "Check what a page sees", 0);
         check.setOnClickListener(v -> {
             try {
@@ -547,18 +449,9 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             }
         });
         dbg.addView(check, Ui.lp(this, 8, 0));
-        dbg.addView(Ui.hint(this, "Opens a page served by this phone itself, as a normal page (with the default identity). It lists the request "
+        dbg.addView(Ui.hint(this, "Opens a page served by this phone itself, as a normal page . It lists the request "
                 + "headers it received (user agent, client hints) and what a site's script can read: touch, screen, connection type, media queries. "
                 + "Tap Copy on it to share the result; nothing leaves the phone."), Ui.lp(this, 4, 4));
-        Switch ht = Ui.toggle(this);
-        ht.setText("Hide the touch screen from pages");
-        ht.setTextColor(Ui.TEXT);
-        ht.setChecked(Prefs.hideTouch(this));
-        ht.setOnCheckedChangeListener((b, on) -> Prefs.setHideTouch(this, on));
-        dbg.addView(ht, Ui.lp(this, 10, 4));
-        dbg.addView(Ui.hint(this, "For a site that tells a phone from a desktop by more than the user agent. Desktop pages then report no touch points, "
-                + "no phone orientation, a mouse as the pointer and no connection type (use the check above to see the difference). A page that sets "
-                + "touch handlers on its elements loses them; scrolling and taps still work. Applies to pages opened afterwards."), Ui.lp(this, 0, 4));
         Switch nw = Ui.toggle(this);
         nw.setText("Follow links that open a new window");
         nw.setTextColor(Ui.TEXT);
@@ -567,7 +460,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         dbg.addView(nw, Ui.lp(this, 10, 4));
         dbg.addView(Ui.hint(this, "A link that opens in a new tab, or window.open after a tap, loads in the same page. Off = the browser's own "
                 + "handling. Takes effect for pages opened afterwards."), Ui.lp(this, 0, 4));
-        body.addView(dbg, Ui.lp(this, 12, 0));
+        appCol.addView(dbg, Ui.lp(this, 12, 0));
 
         // Transcription
         LinearLayout tr = Ui.card(this);
@@ -596,7 +489,7 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
                 }).show()));
         tr.addView(Ui.hint(this, "Recordings > Transcribe feeds the sound to the recogniser faster than it was spoken. Faster is quicker but can miss a word where a phrase starts."), Ui.lp(this, 0, 6));
         tr.addView(choiceRow("Speech language", languageName(Prefs.transcribeLang(this)), this::chooseLanguage));
-        body.addView(tr, Ui.lp(this, 12, 0));
+        appCol.addView(tr, Ui.lp(this, 12, 0));
 
         // Updates
         LinearLayout upd = Ui.card(this);
@@ -625,9 +518,9 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
             if (!focus) Prefs.setUpdateToken(this, token.getText().toString().trim());
         });
         upd.addView(token, Ui.lp(this, 8, 0));
-        body.addView(upd, Ui.lp(this, 12, 0));
+        appCol.addView(upd, Ui.lp(this, 12, 0));
 
-        body.addView(Ui.hint(this, "TurboBox is MIT licensed and built on TurboNZL/turboengine. The pinned pages, the microphone "
+        appCol.addView(Ui.hint(this, "TurboBox is MIT licensed and built on TurboNZL/turboengine. The pinned pages, the microphone "
                 + "handling and the mute lock come from Tether's web session."), Ui.lp(this, 16, 0));
 
         // Stop everything
@@ -641,10 +534,60 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
                 .setPositiveButton("Stop", (stopDialog, stopWhich) -> stopEverything())
                 .setNegativeButton("Cancel", null).show());
         stop.addView(stopBtn, Ui.lp(this, 4, 0));
-        body.addView(stop, Ui.lp(this, 12, 0));
+        appCol.addView(stop, Ui.lp(this, 12, 0));
+
+        // Appearance (first thing on the Settings tab)
+        LinearLayout look = Ui.card(this);
+        look.addView(Ui.text(this, "Appearance", 17f, Ui.TEXT, "sans-serif-medium"));
+        look.addView(Ui.hint(this, "Material 3 Expressive: tonal surfaces, big rounded shapes, springy motion. Liquid glass: see-through panes over a soft "
+                + "gradient, with the page blurred behind a sheet when the phone allows it."), Ui.lp(this, 4, 8));
+        look.addView(Ui.segmented(this, Ui.THEME_NAMES, Prefs.theme(this), Ui.GREEN, which -> {
+            if (which == Prefs.theme(this)) return;
+            Prefs.setTheme(this, which);
+            recreate();
+        }));
+        appCol.addView(look, 0, Ui.lp(this, 4, 12));
+
+        // Defaults for new pages (first thing on the Page settings tab)
+        LinearLayout defaults = Ui.card(this);
+        defaults.addView(Ui.text(this, "Defaults for new pages", 17f, Ui.TEXT, "sans-serif-medium"));
+        defaults.addView(Ui.hint(this, "What a page starts with when you pin it or open it from \"Open a page\". Pages you already have keep their own "
+                + "settings; change those from the page's settings."), Ui.lp(this, 4, 8));
+        TextView editDefaults = Ui.pill(this, "Change the defaults", Ui.GREEN);
+        editDefaults.setOnClickListener(v -> {
+            LinearLayout col = new LinearLayout(this);
+            android.app.Dialog d = Ui.sheet(this, col);
+            col.addView(Ui.text(this, "Defaults for new pages", 20f, Ui.TEXT, "semibold"), Ui.lp(this, 0, 4));
+            col.addView(Ui.hint(this, "Used by pages you pin or open from now on."), Ui.lp(this, 0, 4));
+            PinSheet.buildDefaults(this, col, PinDefaults.template(this));
+            TextView reset = Ui.pill(this, "Back to the built-in defaults", 0);
+            reset.setOnClickListener(x -> {
+                PinDefaults.reset(this);
+                d.dismiss();
+                Toast.makeText(this, "New pages start with the built-in defaults again.", Toast.LENGTH_SHORT).show();
+            });
+            col.addView(reset, Ui.lp(this, 16, 0));
+            TextView done = Ui.pill(this, "Done", Ui.GREEN);
+            done.setOnClickListener(x -> d.dismiss());
+            col.addView(done, Ui.lp(this, 8, 0));
+            d.show();
+        });
+        defaults.addView(editDefaults);
+        pagesCol.addView(defaults, 0, Ui.lp(this, 4, 12));
+
+        body.addView(Ui.tabs(this, new String[]{"Settings", "Page settings"}, lastTab, which -> {
+            lastTab = which;
+            animateTab = true;
+            render();
+        }), Ui.lp(this, 0, 12));
+        LinearLayout shown = lastTab == 0 ? appCol : pagesCol;
+        body.addView(shown, Ui.lp(this, 0, 0));
+        if (animateTab) {
+            animateTab = false;
+            Ui.reveal(shown);
+        }
     }
 
-    /** Closes the pages, cancels the alarms, waits for a recording being written, then ends the process. Stays off until an activity is opened. */
     private void stopEverything() {
         final android.content.Context app = getApplicationContext();
         Prefs.setStopped(app, true);
@@ -667,176 +610,6 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
                 android.os.Process.killProcess(android.os.Process.myPid());
             }
         }, 600);
-    }
-
-    private static final int REQ_ACCOUNT = 41;
-
-    private void chooseProvider() {
-        final String[] ids = AiProviders.IDS;
-        String[] names = new String[ids.length];
-        for (int i = 0; i < ids.length; i++) names[i] = AiProviders.name(ids[i]);
-        new DimBuilder(this).setTitle("Which service?").setItems(names, (d, which) -> {
-            if (AiProviders.GEMINI.equals(ids[which])) chooseGoogleAccount();
-            else addKeyFor(ids[which], AiProviders.name(ids[which]));
-        }).setNegativeButton("Cancel", null).show();
-    }
-
-    /** Picks which Google account a Gemini key is made under (Android's own account chooser), then opens that account's key page. */
-    private void chooseGoogleAccount() {
-        try {
-            Intent i = android.accounts.AccountManager.newChooseAccountIntent(null, null, new String[]{"com.google"}, null, null, null, null);
-            startActivityForResult(i, REQ_ACCOUNT);
-        } catch (RuntimeException e) {
-            askEmail();
-        }
-    }
-
-    private void askEmail() {
-        final android.widget.EditText in = new android.widget.EditText(this);
-        in.setHint("you@gmail.com");
-        in.setTextColor(Ui.TEXT);
-        in.setSingleLine(true);
-        new DimBuilder(this).setTitle("Which Google account?").setView(in)
-                .setPositiveButton("Next", (d, w) -> addKeyFor(AiProviders.GEMINI, in.getText().toString().trim()))
-                .setNegativeButton("Cancel", null).show();
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_ACCOUNT || resultCode != RESULT_OK || data == null) return;
-        String name = data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME);
-        if (name != null && !name.isEmpty()) addKeyFor(AiProviders.GEMINI, name);
-        else askEmail();
-    }
-
-    /** Opens the service's key page (for Gemini, signed in as the chosen account) and asks for the key to be pasted back. */
-    private void addKeyFor(final String provider, final String labelIn) {
-        if (labelIn.isEmpty()) return;
-        String page = AiProviders.keyPage(provider);
-        if (page != null) {
-            if (AiProviders.GEMINI.equals(provider)) page += "?authuser=" + android.net.Uri.encode(labelIn);
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page)));
-            } catch (RuntimeException e) {
-                Toast.makeText(this, "Open " + page + " in a browser.", Toast.LENGTH_LONG).show();
-            }
-        }
-        String label = labelIn;
-        for (int n = 2; ; n++) {
-            boolean taken = false;
-            for (AiKeys.Key k : AiKeys.all(this)) if (k.label.equals(label)) taken = true;
-            if (!taken) break;
-            label = labelIn + " " + n;
-        }
-        final String finalLabel = label;
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(this, 20);
-        col.setPadding(pad, Ui.dp(this, 8), pad, 0);
-        col.addView(Ui.hint(this, (page != null ? "The key page opened. Make a key there, copy it, come back and tap Paste. " : "Paste the key, and the service's address. ")
-                + "If this account already has a key for other things you can use it or make a separate one; they share that account's free limit."), Ui.lp(this, 0, 8));
-        final android.widget.EditText key = new android.widget.EditText(this);
-        key.setHint("Key");
-        key.setTextColor(Ui.TEXT);
-        key.setSingleLine(true);
-        col.addView(key);
-        final android.widget.EditText base = new android.widget.EditText(this);
-        base.setHint("https://api.example.com/v1");
-        base.setTextColor(Ui.TEXT);
-        base.setSingleLine(true);
-        final android.widget.EditText model = new android.widget.EditText(this);
-        model.setHint("Model name");
-        model.setTextColor(Ui.TEXT);
-        model.setSingleLine(true);
-        if (AiProviders.CUSTOM.equals(provider)) {
-            col.addView(base);
-            col.addView(model);
-        }
-        TextView paste = Ui.pill(this, "Paste from the clipboard", Ui.GREEN);
-        paste.setOnClickListener(v -> {
-            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            CharSequence cs = cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0 ? cm.getPrimaryClip().getItemAt(0).coerceToText(this) : "";
-            String text = cs == null ? "" : cs.toString().trim();
-            if (AiProviders.keyLooksRight(provider, text)) key.setText(text);
-            else Toast.makeText(this, "The clipboard does not hold a key for this service.", Toast.LENGTH_LONG).show();
-        });
-        col.addView(paste, Ui.lp(this, 8, 0));
-        new DimBuilder(this).setTitle("Add a key: " + AiProviders.name(provider)).setView(col)
-                .setPositiveButton("Save", (d, w) -> {
-                    String k = key.getText().toString().trim();
-                    if (!AiProviders.keyLooksRight(provider, k)) {
-                        Toast.makeText(this, "That does not look like a key for this service, so it was not saved.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    boolean custom = AiProviders.CUSTOM.equals(provider);
-                    if (custom && (base.getText().toString().trim().isEmpty() || model.getText().toString().trim().isEmpty())) {
-                        Toast.makeText(this, "The address and model name are needed for this one.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    AiKeys.add(this, new AiKeys.Key(finalLabel, k, provider, custom ? model.getText().toString().trim() : "", custom ? base.getText().toString().trim() : ""));
-                    AiKeys.setAllowSend(this, true);
-                    render();
-                    AiKeys.Key saved = AiKeys.current(this);
-                    if (saved != null && !AiProviders.GEMINI.equals(provider) && !custom) chooseModel(saved);   // the live list of what this key can use
-                    else testKey(saved);
-                }).setNegativeButton("Cancel", null).show();
-    }
-
-    /** Lets the person pick a model from the service's own list (or type one for Gemini). */
-    private void chooseModel(final AiKeys.Key k) {
-        if (AiProviders.GEMINI.equals(k.provider)) {
-            final android.widget.EditText in = new android.widget.EditText(this);
-            in.setText(k.modelName());
-            in.setTextColor(Ui.TEXT);
-            in.setSingleLine(true);
-            new DimBuilder(this).setTitle("Gemini model").setView(in).setPositiveButton("Save", (d, w) -> {
-                AiKeys.setModel(this, k.label, GeminiClient.cleanModel(in.getText().toString()));
-                render();
-            }).setNegativeButton("Cancel", null).show();
-            return;
-        }
-        Toast.makeText(this, "Getting the list of models...", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            java.util.List<String> models;
-            String problem = null;
-            try {
-                models = OpenAiClient.listModels(k.base(), k.key);
-            } catch (java.io.IOException e) {
-                models = new java.util.ArrayList<>();
-                problem = e.getMessage();
-            }
-            final java.util.List<String> list = models;
-            final String why = problem;
-            runOnUiThread(() -> {
-                if (list.isEmpty()) {
-                    Toast.makeText(this, why == null ? "That service listed no models." : why, Toast.LENGTH_LONG).show();
-                    return;
-                }
-                final String[] items = list.toArray(new String[0]);
-                new DimBuilder(this).setTitle("Pick a model (free ones first)").setItems(items, (d, which) -> {
-                    AiKeys.setModel(this, k.label, items[which]);
-                    render();
-                    testKey(AiKeys.current(this));
-                }).setNegativeButton("Cancel", null).show();
-            });
-        }, "ai-models").start();
-    }
-
-    private void testKey(final AiKeys.Key k) {
-        if (k == null) return;
-        Toast.makeText(this, "Testing...", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            String result;
-            try {
-                Ai.generate(k, "Reply with the single word: ok");
-                result = k.describe() + " works with " + k.modelName() + ".";
-            } catch (java.io.IOException e) {
-                result = e.getMessage() == null ? "No answer." : e.getMessage();
-            }
-            final String msg = result;
-            runOnUiThread(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
-        }, "ai-test").start();
     }
 
     private LinearLayout choiceRow(String label, String value, Runnable onTap) {

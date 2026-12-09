@@ -29,9 +29,9 @@ public class PinTest {
         p.wfZoom = 1.25f;
         p.wfAspect = 2;
         p.barOverlay = true;
-        p.identity = 3;
+        
         Pin q = Pin.fromJson(p.toJson());
-        assertTrue(q.wfSize && q.barOverlay && q.identity == 3);
+        assertTrue(q.wfSize && q.barOverlay);
         assertEquals(1920, q.wfPageWidth);
         assertEquals(1.25f, q.wfZoom, 0.001f);
         assertEquals(2, q.wfAspect);
@@ -138,5 +138,39 @@ public class PinTest {
         assertEquals("default", Pin.fromJson(new org.json.JSONObject("{\"id\":\"a\"}")).profileId);
         l.get(0).profileId = "work";
         assertEquals("work", Pin.fromJson(l.get(0).toJson()).profileId);
+    }
+
+    @Test
+    public void aNewPageStartsWithTheDefaultsButIsItsOwnPage() {
+        Pin template = new Pin(Pin.TEMPLATE_ID, "Default settings", "https://example.com");
+        template.zoom = 1.5f;
+        template.mobile = true;
+        template.pageWidth = 1920;
+        template.recordMode = 1;
+        template.allowCamera = true;
+        template.closeWorkflow = "abc123";
+        template.profileId = "other";
+        Pin p = Pin.createFrom(template, "Notes", "https://notes.example.com");
+        assertEquals("Notes", p.name);
+        assertEquals("https://notes.example.com", p.url);
+        assertTrue(!p.id.equals(Pin.TEMPLATE_ID));
+        assertEquals(1.5f, p.zoom, 0.001f);
+        assertTrue(p.mobile && p.allowCamera);
+        assertEquals(1920, p.pageWidth);
+        assertEquals(1, p.recordMode);
+        assertEquals("abc123", p.closeWorkflow);
+        assertEquals(Profiles.DEFAULT, p.profileId);   // which profile it lands in is decided where it is pinned, never by the template
+        assertTrue(!p.temporary && !p.incognito);
+    }
+
+    @Test
+    public void theCloseWorkflowSurvivesSavingAndIsEmptyForOldPins() {
+        Pin p = Pin.create("Example", "https://example.com");
+        assertEquals("", p.closeWorkflow);
+        p.closeWorkflow = "f00d";
+        assertEquals("f00d", Pin.fromJson(p.toJson()).closeWorkflow);
+        org.json.JSONObject old = p.toJson();
+        old.remove("closeWorkflow");
+        assertEquals("", Pin.fromJson(old).closeWorkflow);
     }
 }

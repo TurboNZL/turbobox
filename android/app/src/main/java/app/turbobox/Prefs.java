@@ -63,6 +63,10 @@ final class Prefs {
     static boolean displayFollows(Context c) { return sp(c).getBoolean("displayFollows", false); }
     static void setDisplayFollows(Context c, boolean v) { sp(c).edit().putBoolean("displayFollows", v).apply(); }
 
+    /** The look of the app: 0 Material 3 Expressive (default), 1 Liquid glass (see Ui). */
+    static int theme(Context c) { return sp(c).getInt("theme", 0); }
+    static void setTheme(Context c, int v) { sp(c).edit().putInt("theme", v).apply(); Ui.init(c); }
+
     // ---- standby: keep the foreground service up so scheduled workflows can use the microphone ----
     static boolean standby(Context c) { return sp(c).getBoolean("standby", false); }
     static void setStandby(Context c, boolean v) { sp(c).edit().putBoolean("standby", v).apply(); }
@@ -71,21 +75,9 @@ final class Prefs {
     static boolean keepPlaying(Context c) { return ps(c).getBoolean("keepPlaying", true); }
     static void setKeepPlaying(Context c, boolean v) { ps(c).edit().putBoolean("keepPlaying", v).apply(); }
 
-    /** Desktop pages also hide the phone-only properties a script can read (touch points, orientation, pointer media queries, connection type). Off by default. */
-    static boolean hideTouch(Context c) { return sp(c).getBoolean("hideTouch", false); }
-    static void setHideTouch(Context c, boolean v) { sp(c).edit().putBoolean("hideTouch", v).apply(); }
-
     /** TurboBox was stopped from Settings: no alarm, boot event or service starts anything until the person opens the app again. */
     static boolean stopped(Context c) { return sp(c).getBoolean("stopped", false); }
     static void setStopped(Context c, boolean v) { sp(c).edit().putBoolean("stopped", v).apply(); }
-
-    /** Undo a pause that another app caused by taking the audio focus (it takes the focus back, which pauses that app). Off by default. */
-    static boolean holdPlayback(Context c) { return sp(c).getBoolean("holdPlayback", false); }
-    static void setHoldPlayback(Context c, boolean v) { sp(c).edit().putBoolean("holdPlayback", v).apply(); }
-
-    /** The page lock leaves the page in view (under a light veil) instead of covering it in black. On by default. */
-    static boolean visibleLock(Context c) { return ps(c).getBoolean("visibleLock", true); }
-    static void setVisibleLock(Context c, boolean v) { ps(c).edit().putBoolean("visibleLock", v).apply(); }
 
     // ---- the session screen ----
     /** The options bar is put away, leaving a small button. */

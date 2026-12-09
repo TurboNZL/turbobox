@@ -54,7 +54,7 @@ final class PinPad {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = Ui.dp(act, 20);
         col.setPadding(pad, pad, pad, pad);
-        col.setBackground(Ui.rounded(act, 0xFF121217, Ui.STROKE, 24));
+        col.setBackground(Ui.rounded(act, Ui.SHEET, Ui.STROKE, 24));
         Dialog d = new Dialog(act);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 

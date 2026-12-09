@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_PERMISSIONS = 1;
 
     private LinearLayout body;
-    private boolean reordering;   // the pinned pages show arrows to move them
+    private boolean revealed;     // the first draw of the home screen eases in
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
+        scroll.setBackground(Ui.backdrop());
         scroll.addView(body, new ViewGroup.LayoutParams(-1, -2));
         setContentView(scroll);
         askPermissions();
@@ -54,6 +54,10 @@ public class MainActivity extends Activity {
         if (!filter.isEmpty() && Profiles.find(this, filter).id.equals(Profiles.DEFAULT) && !filter.equals(Profiles.DEFAULT)) filter = Profiles.DEFAULT;   // its profile was removed
         Profiles.setFilter(this, filter);
         render();
+        if (!revealed) {
+            revealed = true;
+            Ui.reveal(body);
+        }
         Shortcuts.refresh(this);
         WorkflowScheduler.scheduleAll(this);   // keeps the alarms right even after an update
         SessionService.ensure(this);           // standby, if it is on
@@ -289,17 +293,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(Ui.label(this, "Pinned pages"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (pins.size() > 1) {
-            TextView reorder = Ui.pill(this, reordering ? "Done" : "Reorder", reordering ? Ui.GREEN : 0);
-            reorder.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-            reorder.setOnClickListener(v -> {
-                reordering = !reordering;
-                render();
-            });
-            head.addView(reorder);
-        }
         body.addView(head, Ui.lp(this, 22, 8));
-        if (reordering && pins.size() <= 1) reordering = false;
 
         if (!filter.isEmpty() && Profiles.isLocked(this, filter)) {
             LinearLayout locked = Ui.card(this);
@@ -314,10 +308,34 @@ public class MainActivity extends Activity {
             return;
         }
         List<View> tiles = new ArrayList<>();
-        for (int i = 0; i < pins.size(); i++) tiles.add(pinTile(pins.get(i), i, pins.size()));
+        for (int i = 0; i < pins.size(); i++) tiles.add(pinTile(pins.get(i)));
+        final int movable = tiles.size();
         tiles.add(addTile());
         tiles.add(quickTile());
-        body.addView(PinGrid.grid(this, tiles));
+        ReorderGrid grid = new ReorderGrid(this);
+        grid.setTiles(tiles, movable);
+        for (int i = 0; i < movable; i++) {
+            final View t = tiles.get(i);
+            t.setOnLongClickListener(v -> {
+                grid.beginDrag(v);
+                return true;
+            });
+        }
+        grid.setListener(new ReorderGrid.Listener() {
+            @Override
+            public void moved(int from, int to) {
+                PinStore.moveSavedAmong(MainActivity.this, pins.get(from).id, to - from, Profiles.filter(MainActivity.this));
+                Shortcuts.refresh(MainActivity.this);   // the first pins are the launcher's long-press menu, in this order
+                render();
+            }
+
+            @Override
+            public void held(View tile) {
+                int at = tiles.indexOf(tile);
+                if (at >= 0 && at < movable) pinMenu(pins.get(at));
+            }
+        });
+        body.addView(grid, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (hidden > 0) {
             body.addView(Ui.hint(this, hidden + (hidden == 1 ? " page is" : " pages are") + " hidden in locked profiles. Tap the profile to unlock it."), Ui.lp(this, 2, 0));
         }
@@ -327,43 +345,17 @@ public class MainActivity extends Activity {
         }
     }
 
-    private View pinTile(Pin pin, int index, int count) {
+    private View pinTile(Pin pin) {
         Session running = Sessions.forPin(pin.id);
         String sub = running == null ? pin.host() : Sessions.active().size() > 1 ? "Running in " + Sessions.letter(running) : "Running";
         LinearLayout t = PinGrid.tile(this, pin, sub, running == null ? Ui.DIM : Ui.GREEN, false, () -> {
             Shortcuts.refresh(this);
             render();
         });
-        if (reordering) {
-            // Move earlier / later in the list (the list reads left to right, then down).
-            LinearLayout arrows = new LinearLayout(this);
-            arrows.setGravity(Gravity.CENTER);
-            TextView earlier = Ui.pill(this, "‹", 0);
-            TextView later = Ui.pill(this, "›", 0);
-            earlier.setTextSize(20f);
-            later.setTextSize(20f);
-            earlier.setAlpha(index == 0 ? 0.3f : 1f);
-            later.setAlpha(index == count - 1 ? 0.3f : 1f);
-            earlier.setOnClickListener(v -> move(pin, -1));
-            later.setOnClickListener(v -> move(pin, 1));
-            arrows.addView(earlier, Ui.weight(this, 0));
-            arrows.addView(later, Ui.weight(this, 8));
-            t.addView(arrows, Ui.lp(this, 10, 0));
-            return t;
-        }
         t.setClickable(true);
         t.setOnClickListener(v -> open(pin));
-        t.setOnLongClickListener(v -> {
-            pinMenu(pin);
-            return true;
-        });
+        Ui.pressable(t);
         return t;
-    }
-
-    private void move(Pin pin, int delta) {
-        PinStore.moveSavedAmong(this, pin.id, delta, Profiles.filter(this));
-        Shortcuts.refresh(this);   // the first pins are the launcher's long-press menu, in this order
-        render();
     }
 
     private View addTile() {
@@ -412,6 +404,7 @@ public class MainActivity extends Activity {
         incognito.setOnCheckedChangeListener((b, on) -> wipe.setEnabled(on));
         android.widget.Switch mobile = Ui.toggle(this);
         mobile.setText("Mobile site");
+        mobile.setChecked(PinDefaults.template(this).mobile);
         form.addView(url);
         form.addView(incognito, Ui.lp(this, 12, 0));
         form.addView(wipe, Ui.lp(this, 8, 0));
@@ -520,7 +513,7 @@ public class MainActivity extends Activity {
         url.setHint("Address (example.com/page)");
         url.setSingleLine(true);
         url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        final int[] mode = {existing == null ? 0 : existing.recordMode};
+        final int[] mode = {existing == null ? PinDefaults.template(this).recordMode : existing.recordMode};
         final String[] profile = {existing != null ? existing.profileId : Profiles.filter(this).isEmpty() ? Profiles.DEFAULT : Profiles.filter(this)};
         final boolean defaultOn = Prefs.recordByDefault(this);
         TextView recording = Ui.pill(this, "Recording: " + Pin.recordModeText(mode[0], defaultOn), 0);
@@ -563,7 +556,7 @@ public class MainActivity extends Activity {
             }
             if (label.isEmpty()) label = Pin.create("", address).host();
             boolean addressChanged = existing == null || !existing.url.equals(address);
-            Pin pin = existing != null ? existing : Pin.create(label, address);
+            Pin pin = existing != null ? existing : PinDefaults.create(this, label, address);
             pin.name = label;
             pin.url = address;
             pin.recordMode = mode[0];

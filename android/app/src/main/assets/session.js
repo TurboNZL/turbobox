@@ -18,7 +18,7 @@
 (function () {
   if (window.__turbobox) return;
   var T = window.__turbobox = {};
-  var cfg = { dsf: window.devicePixelRatio || 1, shape: 0, virtualDevices: true, pageWidth: 1280, muted: false, volume: 1, aec: true, zoom: 1, micGain: 1, viewW: 0, micAllowed: true, cameraAllowed: false, localMute: false, keepVisible: true, holdPlayback: false, desktop: !window.__tbMobile, os: window.__tbOs || 'linux' };
+  var cfg = { dsf: window.devicePixelRatio || 1, shape: 0, virtualDevices: true, pageWidth: 1280, muted: false, volume: 1, aec: true, zoom: 1, micGain: 1, viewW: 0, micAllowed: true, cameraAllowed: false, localMute: false, keepVisible: true, desktop: !window.__tbMobile, os: 'linux' };
   var tracks = [], pcs = [];
 
   function post(type, data) {
@@ -35,37 +35,6 @@
         Object.defineProperty(window.NavigatorUAData.prototype, 'mobile', { get: function () { return false; }, configurable: true });
         Object.defineProperty(window.NavigatorUAData.prototype, 'platform', { get: function () { return cfg.os === 'win' ? 'Windows' : cfg.os === 'mac' ? 'macOS' : 'Linux'; }, configurable: true });
       }
-      // A desktop identity other than the default also has no touch screen, as far as a page can count.
-      if (cfg.os !== 'linux' || window.__tbHideTouch) Object.defineProperty(navProto, 'maxTouchPoints', { get: function () { return 0; }, configurable: true });
-    }
-    // Optional (Settings > Debugging, "Hide the touch screen from pages"): everything else a script can read that only a phone or tablet has,
-    // so a site that tells phones from desktops by more than the user agent sees a desktop. Pages that set touch handlers on elements lose
-    // them (the browser still scrolls and turns taps into clicks), which is why it is off unless asked for.
-    if (cfg.desktop && window.__tbHideTouch) {
-      try { delete window.orientation; } catch (e) { /* kept */ }
-      ['ontouchstart', 'ontouchend', 'ontouchmove', 'ontouchcancel'].forEach(function (n) {
-        [window.Window, window.Document, window.HTMLElement, window.SVGElement].forEach(function (C) {
-          try { if (C && C.prototype) delete C.prototype[n]; } catch (e) { /* kept */ }
-        });
-        try { delete window[n]; } catch (e) { /* kept */ }
-      });
-      try {
-        if (window.NetworkInformation) Object.defineProperty(window.NetworkInformation.prototype, 'type', { get: function () { return undefined; }, configurable: true });
-      } catch (e) { /* kept */ }
-      try {
-        // A mouse and hover, as a desktop has: a pointer or hover feature in a query is replaced by one that is always true or always false.
-        var realMatchMedia = window.matchMedia;
-        window.matchMedia = function (q) {
-          return realMatchMedia.call(window, String(q).replace(/\(\s*(?:any-)?(pointer|hover)\s*:\s*(\w+)\s*\)/gi, function (m, f, v) {
-            v = v.toLowerCase();
-            return (f.toLowerCase() === 'pointer' ? v === 'fine' : v === 'hover') ? '(min-width: 0px)' : '(max-width: -1px)';
-          }));
-        };
-      } catch (e) { /* kept */ }
-      // The touch handlers can come back after the document starts: take them off again once it is up.
-      document.addEventListener('DOMContentLoaded', function () {
-        ['ontouchstart', 'ontouchend', 'ontouchmove', 'ontouchcancel'].forEach(function (n) { try { delete window[n]; } catch (e) { /* kept */ } });
-      });
     }
   } catch (e) { /* best effort */ }
 
@@ -898,7 +867,6 @@
   }
   var stepping = false;
   T.step = function (s) {
-    lastGesture = Date.now();   // a workflow's step is a person's action, as far as the playback guard goes
     stepping = true;
     setTimeout(function () { stepping = false; }, 600);   // a field a step focuses must not open the keyboard
     function ok(msg) { return { ok: true, msg: msg || '' }; }
@@ -1623,37 +1591,6 @@
   try { if (window.TurboBoxBridge && window.TurboBoxBridge.adScriptlets && JSON.parse(window.TurboBoxBridge.adScriptlets(location.hostname) || '[]').indexOf('live-stream-ads') >= 0) installLiveAds(); } catch (e) { /* bridge not there yet: configure() asks again */ }
   T.liveAdHook = liveAdHook; // for the tests
 
-  // ---- playback nobody else may stop ---------------------------------------------------------------------
-  // Another app starting to play (a video app, a call) takes the phone's audio focus, and the browser engine then pauses
-  // every playing element by itself. A page that plays should not be stopped by an app we do not control: a pause that
-  // nothing on the page, no tap and no button of ours asked for is undone. Off unless Settings > "Keep playing when another
-  // app starts" is on (cfg.holdPlayback): resuming takes the audio focus back, which pauses the other app.
-  var lastGesture = 0, lastPlaying = new WeakMap(), resuming = new WeakMap();
-  ['pointerdown', 'keydown', 'touchstart', 'mousedown'].forEach(function (n) {
-    window.addEventListener(n, function (e) { if (e.isTrusted) lastGesture = Date.now(); }, true);
-  });
-  var mediaToggleReal = T.mediaToggle;
-  T.mediaToggle = function () { lastGesture = Date.now(); return mediaToggleReal(); };
-  function wantsPause(el) {
-    return !cfg.holdPlayback || el.ended || Date.now() - lastGesture < 2500 || !lastPlaying.get(el) || Date.now() - lastPlaying.get(el) > 4000;
-  }
-  document.addEventListener('playing', function (e) { if (e.target && e.target.tagName) lastPlaying.set(e.target, Date.now()); }, true);
-  document.addEventListener('timeupdate', function (e) { var el = e.target; if (el && el.tagName && !el.paused) lastPlaying.set(el, Date.now()); }, true);
-  document.addEventListener('pause', function (e) {
-    var el = e.target;
-    if (!el || (el.tagName !== 'VIDEO' && el.tagName !== 'AUDIO') || wantsPause(el) || resuming.get(el)) return;
-    // Never a loop on a page that pauses itself over and over: a few tries, spaced out, then it is left alone.
-    var tries = 0;
-    resuming.set(el, true);
-    (function again() {
-      if (!el.paused || el.ended || !cfg.holdPlayback || Date.now() - lastGesture < 2500 || tries >= 6) { resuming.set(el, false); return; }
-      tries++;
-      var p = el.play();
-      var next = function () { setTimeout(again, 400 * tries); };
-      if (p && p.then) p.then(function () { setTimeout(function () { resuming.set(el, false); }, 1500); }, next); else next();
-    })();
-  }, true);
-
   // ---- misc ----------------------------------------------------------------------------------------
   T.configure = function (o) {
     if (!o) return;
@@ -1678,7 +1615,6 @@
     if ('localMute' in o) T.setLocalMute(o.localMute);
     if ('tap' in o) T.setTap(o.tap);
     if ('keepVisible' in o) cfg.keepVisible = !!o.keepVisible;
-    if ('holdPlayback' in o) cfg.holdPlayback = !!o.holdPlayback;
     if ('desktop' in o) cfg.desktop = !!o.desktop;
     if (o.scriptlets && o.scriptlets.indexOf('live-stream-ads') >= 0) installLiveAds();
   };

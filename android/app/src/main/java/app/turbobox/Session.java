@@ -147,7 +147,6 @@ final class Session {
     private boolean miniMode;         // the Mini (picture in picture) window is showing
     private int aspect;               // forced shape of the page's area, an index into Pin.ASPECTS (0 = fill)
     private boolean mediaPlaying;      // the page says something is playing
-    private boolean locked;           // page lock: the screen covers this page until it is unlocked
     private float fullscreenRatio;    // shape of the full-screen video, 0 = not known
     private View customView;          // the page's full-screen view while it is full screen
     private boolean fullscreenResume; // it was full screen when the screen went away: ask for full screen again when it is back
@@ -360,40 +359,19 @@ final class Session {
         if (active) reload();
     }
 
-    /** What desktop pages say they are (see Pin.identity); kept with the pin. The page is loaded again to take it. */
-    void setIdentity(int value) {
-        if (pin != null) {
-            pin.identity = value;
-            PinStore.put(app, pin);
-        }
-        if (webView == null) return;
-        applyMode(webView.getSettings());
-        registerStartScript(webView);
-        if (active) reload();
-    }
-
-    private int identity() {
-        return mobile || pin == null ? 0 : pin.identity;
-    }
-
     static String chromeMajor(String ua) {
         Matcher m = Pattern.compile("Chrome/(\\d+)").matcher(ua == null ? "" : ua);
         return m.find() ? m.group(1) : "120";
     }
 
-    /** The user agent a page is sent: the phone's own (mobile) or one of the desktop identities (see Pin.identity). */
-    static String uaString(boolean mobile, int id, String mobileUa) {
-        String major = chromeMajor(mobileUa);
-        if (mobile) return mobileUserAgent(mobileUa);
-        if (id == 0) return desktopUserAgent(mobileUa);
-        if (id == 3) return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Safari/537.36";
-        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Safari/537.36"
-                + (id == 2 ? " Edg/" + major + ".0.0.0" : "");
+    /** The user agent a page is sent: the phone's own (mobile) or a desktop Chrome on Linux. */
+    static String uaString(boolean mobile, String mobileUa) {
+        return mobile ? mobileUserAgent(mobileUa) : desktopUserAgent(mobileUa);
     }
 
     private void applyMode(WebSettings st) {
-        st.setUserAgentString(uaString(mobile, identity(), mobileUa));
-        applyClientHints(st, mobileUa, !mobile, identity());
+        st.setUserAgentString(uaString(mobile, mobileUa));
+        applyClientHints(st, mobileUa, !mobile);
         st.setLoadWithOverviewMode(true);
     }
 
@@ -402,7 +380,7 @@ final class Session {
         if (wv == null || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
         if (startScript != null) startScript.remove();
         startScript = WebViewCompat.addDocumentStartJavaScript(wv,
-                (mobile ? "window.__tbMobile=true;\n" : "") + (Prefs.hideTouch(app) ? "window.__tbHideTouch=true;\n" : "") + (identity() > 0 ? "window.__tbOs=\"" + (identity() == 3 ? "mac" : "win") + "\";\n" : "") + sessionScript(), Collections.singleton("*"));
+                (mobile ? "window.__tbMobile=true;\n" : "") + sessionScript(), Collections.singleton("*"));
     }
 
     /** Forces the page's area into a shape (an index into {@link Pin#ASPECTS}, 0 = fill the space); kept with the pin. */
@@ -492,17 +470,11 @@ final class Session {
         fullscreenRatio = 0f;
         for (Listener l : listeners) l.onFullscreen(this, null);
         if (cb != null) cb.onCustomViewHidden();
-    }
-
-    // ---- page lock -----------------------------------------------------------------------------
-
-    boolean isLocked() {
-        return active && locked;
-    }
-
-    /** A locked page's area ignores touches (the screen puts a cover over it). */
-    void setLocked(boolean on) {
-        locked = on;
+        // The page was laid out for the full-screen shape: make sure it takes its own size back, and check that it did.
+        refit();
+        layoutBad = 0;
+        layoutStep = 0;
+        scheduleLayoutCheck(900);
     }
 
     /** The shared WebView if it exists; never creates one. */
@@ -978,7 +950,6 @@ final class Session {
         zoomMini = page.zoomMini;
         aspectMini = page.aspectMini;
         openedSeq = ++seqCounter;
-        locked = false;
         boolean modeChanged = mobile != page.mobile;
         mobile = page.mobile;
         if (modeChanged && webView != null) {
@@ -1010,6 +981,9 @@ final class Session {
         SessionService.ensure(app);
         wv.loadUrl(page.url);
         keepRunning();
+        layoutBad = 0;
+        layoutStep = 0;
+        scheduleLayoutCheck(8000);
         if (page.recordsOnOpen(Prefs.recordByDefault(app))) startRecording();
         // Started by a workflow with no screen open: host it. (Posted, because a tap on a tile has the screen attach its window
         // in this same call, and then there is nothing to host.)
@@ -1052,11 +1026,145 @@ final class Session {
         }, 1500);
     }
 
+    private long lastRendererLoss;
+    private int rendererLosses;
+
+    /**
+     * The browser's rendering process is gone: every page of the app loses it at once, so each session makes a new view and loads the
+     * address it was on (sign-ins are cookies, so they stay). A page that keeps losing it is left blank with a notice rather than
+     * reloaded in a loop.
+     */
+    private void recoverFromRendererLoss(WebView dead, boolean crashed) {
+        if (dead != webView) return;   // an older view that was already replaced
+        long now = System.currentTimeMillis();
+        rendererLosses = now - lastRendererLoss < 60_000 ? rendererLosses + 1 : 1;
+        lastRendererLoss = now;
+        final String resume = currentUrl == null || currentUrl.isEmpty() || currentUrl.startsWith("about:") ? (pin == null ? "" : pin.url) : currentUrl;
+        boolean wasRecording = isRecording();
+        stopRecording();
+        stopCapture();
+        exitFullscreen();
+        leaveHost();
+        leavePrivate();
+        webView = null;
+        startScript = null;
+        pageLoaded = false;
+        if (dead.getParent() instanceof ViewGroup) ((ViewGroup) dead.getParent()).removeView(dead);
+        try {
+            dead.destroy();
+        } catch (RuntimeException ignored) {
+            // Already gone.
+        }
+        if (!active || app == null) return;
+        if (rendererLosses > 3 || resume.isEmpty()) {
+            notice("The browser engine keeps being stopped by Android (" + (crashed ? "it crashed" : "low memory") + "). Close other pages or apps, then open this page again.");
+            return;
+        }
+        WebView wv = webView(app);
+        syncPrivateDisplay();
+        if (wv.getWidth() == 0 && pdisplay == null) {
+            android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
+            wv.layout(0, 0, dm.widthPixels, dm.heightPixels);
+            viewCssWidth = Math.round(dm.widthPixels / dm.density);
+        }
+        wv.loadUrl(resume);
+        keepRunning();
+        if (wasRecording) startRecording();
+        for (Listener l : listeners) l.onHostChanged(this);
+        notice("Android stopped the browser engine (" + (crashed ? "it crashed" : "low memory") + "), so this page was loaded again where it was.");
+    }
+
+    // ---- keeping the page's viewport honest -------------------------------------------------------
+
+    private int layoutBad;       // checks in a row that found the page's own idea of its size different from the view's
+    private int layoutRepairs;   // how many times a stale size had to be put right (shown in the page info)
+    private int layoutStep;      // which repair comes next
+    private final Runnable layoutCheck = this::checkLayout;
+
+    /** Looks at the page's size soon (after a full-screen video ends, a window change) and then now and again while it is open. */
+    void scheduleLayoutCheck(long delayMs) {
+        main.removeCallbacks(layoutCheck);
+        if (active) main.postDelayed(layoutCheck, delayMs);
+    }
+
+    /**
+     * A page can be left laying itself out for a size the view no longer has (seen after leaving a full-screen video: the page stays
+     * the shape of the video). The page's viewport in device pixels is compared with the view's: when they differ twice in a row it is
+     * put right, gently first (the page is told to lay out again), then by giving the view a one-moment size change, then by leaving
+     * full screen in the page.
+     */
+    private void checkLayout() {
+        main.removeCallbacks(layoutCheck);
+        final WebView wv = webView;
+        if (!active || wv == null) return;
+        final int vw = wv.getWidth(), vh = wv.getHeight();
+        if (vw <= 0 || vh <= 0 || customView != null || frozen) {
+            scheduleLayoutCheck(4000);
+            return;
+        }
+        wv.evaluateJavascript("(function(){var v=window.visualViewport,d=window.devicePixelRatio||1;return Math.round(window.innerWidth*d)+','"
+                + "+Math.round(window.innerHeight*d)+','+(v?v.scale:1)+','+((document.fullscreenElement||document.webkitFullscreenElement)?1:0)})()", value -> {
+            if (wv != webView || !active) return;
+            boolean bad = false;
+            try {
+                String[] a = value.replace("\"", "").split(",");
+                float pw = Float.parseFloat(a[0]), ph = Float.parseFloat(a[1]), scale = Float.parseFloat(a[2]);
+                boolean inPageFull = a.length > 3 && a[3].equals("1");
+                // A page that is pinch-zoomed in has a smaller visual viewport on purpose.
+                bad = scale < 1.02f && (inPageFull ? customView == null : (Math.abs(pw - vw) > vw * 0.12f || Math.abs(ph - vh) > vh * 0.12f));
+            } catch (RuntimeException e) {
+                // The page gave no usable answer (it is loading): look again later.
+            }
+            if (!bad) {
+                layoutBad = 0;
+                layoutStep = 0;
+                scheduleLayoutCheck(6000);
+                return;
+            }
+            if (++layoutBad < 2) {
+                scheduleLayoutCheck(1200);
+                return;
+            }
+            layoutBad = 0;
+            repairLayout(layoutStep++);
+            scheduleLayoutCheck(layoutStep > 3 ? 60_000 : 1800);
+        });
+    }
+
+    private void repairLayout(int step) {
+        layoutRepairs++;
+        switch (step) {
+            case 0:
+                js("window.dispatchEvent(new Event('resize'));window.__turbobox&&__turbobox.refit&&__turbobox.refit()");
+                break;
+            case 1:
+                if (pdisplay != null) {
+                    pdisplay.nudge();
+                } else if (webView != null && webView.getLayoutParams() != null) {
+                    final WebView wv = webView;
+                    final int h = wv.getLayoutParams().height;
+                    if (h > 4) {
+                        wv.getLayoutParams().height = h - 2;
+                        wv.requestLayout();
+                        main.postDelayed(() -> {
+                            if (wv.getLayoutParams() != null) wv.getLayoutParams().height = h;
+                            wv.requestLayout();
+                        }, 150);
+                    }
+                }
+                js("window.__turbobox&&__turbobox.refit&&__turbobox.refit()");
+                break;
+            default:
+                js("(document.fullscreenElement||document.webkitFullscreenElement)&&(document.exitFullscreen||document.webkitExitFullscreen).call(document)");
+                break;
+        }
+    }
+
     /** Ends the call on this end by closing the page; the cookies (the login) are kept. */
     void close(String reason) {
         if (!active) return;
         active = false;
-        locked = false;
+        main.removeCallbacks(layoutCheck);
         main.removeCallbacks(tick);
         hangupAt = 0;
         hangupDone = null;
@@ -1087,6 +1195,22 @@ final class Session {
             l.onClosed(this, reason);
         }
         SessionService.ensure(app);
+        runCloseWorkflow(reason);
+    }
+
+    /**
+     * The page's "When this page closes" workflow (page settings). It does not start for a page that was only removed or because TurboBox
+     * was stopped, nor while it is already running (so a workflow that closes pages itself, or pages that share it, cannot start it in a loop).
+     */
+    private void runCloseWorkflow(String reason) {
+        final Pin closed = pin;
+        if (closed == null || closed.closeWorkflow == null || closed.closeWorkflow.isEmpty() || Prefs.stopped(app)) return;
+        if (reason != null && (reason.equals("TurboBox was stopped") || reason.equals("pin removed") || reason.equals("its profile was removed"))) return;
+        final String id = closed.closeWorkflow;
+        main.post(() -> {
+            if (WorkflowRunner.isRunning(id) || WorkflowStore.find(app, id) == null) return;
+            WorkflowRunner.start(app, id, false);
+        });
     }
 
     // ---- workflows -----------------------------------------------------------------------------
@@ -1183,11 +1307,6 @@ final class Session {
     void refreshVisibility() {
         js("__turbobox.configure({keepVisible:" + Prefs.keepPlaying(app) + "})");
         if (frameWindow == null) hostWithoutScreen();
-    }
-
-    /** Tells the page the "keep playing when another app starts" setting again after it changed. */
-    void refreshHoldPlayback() {
-        js("__turbobox.configure({holdPlayback:" + Prefs.holdPlayback(app) + "})");
     }
 
     /** The page's permanent private display (private display mode), or null. */
@@ -1428,6 +1547,15 @@ final class Session {
         // (the script is idempotent).
         registerStartScript(wv);
         wv.setWebViewClient(new WebViewClient() {
+            // Android took the browser's rendering process (low memory, usually, with several pages open): without this the whole app
+            // would be taken down with it. The page gets a new view and loads the address it was on.
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                final boolean crashed = detail != null && detail.didCrash();
+                main.post(() -> recoverFromRendererLoss(view, crashed));
+                return true;
+            }
+
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 currentUrl = url == null ? "" : url;
@@ -1636,7 +1764,7 @@ final class Session {
                     .put("muted", silenced()).put("volume", effectiveVolume()).put("aec", aec).put("virtualDevices", Prefs.virtualDevices(app)).put("privateDisplay", pdisplay != null).put("shape", Pin.ASPECTS[effectiveAspect()]).put("pageWidth", effectivePageWidth()).put("cursorMode", cursorMode).put("zoom", effectiveZoom())
                     .put("micGain", micGain).put("micLabel", micLabel())
                     .put("tap", isRecording()).put("micAllowed", micAllowed).put("cameraAllowed", cameraAllowed).put("localMute", frozen)
-                    .put("keepVisible", Prefs.keepPlaying(app)).put("holdPlayback", Prefs.holdPlayback(app)).put("desktop", !mobile);
+                    .put("keepVisible", Prefs.keepPlaying(app)).put("desktop", !mobile);
             if (adsBlocked()) {
                 // The same answer as the bridge gives at document start, for a page whose script ran before the bridge was there.
                 settings.put("scriptlets", new org.json.JSONArray(AdBlock.scriptletsJson(FilterEngine.hostOf(currentUrl.toLowerCase(java.util.Locale.ROOT)))));
@@ -1732,6 +1860,7 @@ final class Session {
                             + "\nplatform: " + o.optString("platform")
                             + "\nlayout width: " + o.optInt("width") + " px (pixel ratio " + o.optString("dpr") + ")"
                             + "\nviewport: " + o.optString("viewport")
+                            + "\nlayout repairs so far: " + layoutRepairs + ", view " + (webView == null ? 0 : webView.getWidth()) + "x" + (webView == null ? 0 : webView.getHeight())
                             + "\nzoom " + o.optString("zoom") + ", asked layout area " + o.optInt("viewW") + " px wide, page height " + o.optInt("innerH")
                             + " px, page scale " + o.optString("vvScale")
                             + "\nmicrophone: virtual, fed from " + (micKey.isEmpty() ? "the system default input" : micKey)
@@ -1836,8 +1965,7 @@ final class Session {
         return (mobile == null ? "" : mobile).replace("; wv)", ")").replace("Version/4.0 ", "");
     }
 
-    static void applyClientHints(WebSettings st, String mobileUa, boolean desktop, int identity) {
-        boolean win = identity == 1 || identity == 2, mac = identity == 3, edge = identity == 2;
+    static void applyClientHints(WebSettings st, String mobileUa, boolean desktop) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return;
         Matcher m = Pattern.compile("Chrome/(\\d+)").matcher(mobileUa == null ? "" : mobileUa);
         String major = m.find() ? m.group(1) : "120";
@@ -1847,16 +1975,14 @@ final class Session {
                 .setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build());
         brands.add(new UserAgentMetadata.BrandVersion.Builder()
                 .setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build());
-        if (edge) brands.add(new UserAgentMetadata.BrandVersion.Builder()
-                .setBrand("Microsoft Edge").setMajorVersion(major).setFullVersion(full).build());
         brands.add(new UserAgentMetadata.BrandVersion.Builder()
                 .setBrand("Not_A Brand").setMajorVersion("24").setFullVersion("24.0.0.0").build());
         UserAgentMetadata.Builder mdb = new UserAgentMetadata.Builder()
                 .setBrandVersionList(brands)
                 .setFullVersion(full)
-                .setPlatform(desktop ? (win ? "Windows" : mac ? "macOS" : "Linux") : "Android")
-                .setPlatformVersion(desktop ? (win ? "10.0.0" : mac ? "14.5.0" : "6.5.0") : "14.0.0")
-                .setArchitecture(desktop ? (mac ? "arm" : "x86") : "")
+                .setPlatform(desktop ? "Linux" : "Android")
+                .setPlatformVersion(desktop ? "6.5.0" : "14.0.0")
+                .setArchitecture(desktop ? "x86" : "")
                 .setBitness(desktop ? 64 : 0)
                 .setModel("")
                 .setMobile(!desktop);

@@ -73,7 +73,6 @@ public class SessionActivity extends Activity implements Session.Listener {
     private LinearLayout root;
     private LinearLayout chromeBox;
     private Session fullscreenSession;
-    private final PopupWindow[] lockPopups = new PopupWindow[Sessions.COUNT];
     private PopupWindow floatButton;
     private boolean pipReceiverOn;
     private LinearLayout paneHolder;
@@ -161,7 +160,7 @@ public class SessionActivity extends Activity implements Session.Listener {
             intent.setAction(null);   // handled once: a recreated activity must not open it again
             String address = Pin.normalizeUrl(intent.getStringExtra(EXTRA_URL));
             if (address != null) {
-                Pin quick = Pin.create("", address);
+                Pin quick = PinDefaults.create(this, "", address);
                 quick.name = quick.host();
                 quick.temporary = true;
                 quick.incognito = intent.getBooleanExtra(EXTRA_INCOGNITO, true);
@@ -169,7 +168,7 @@ public class SessionActivity extends Activity implements Session.Listener {
                 String profile = intent.getStringExtra(EXTRA_PROFILE);
                 if (profile != null && !profile.isEmpty()) quick.profileId = profile;
                 quick.wipeOnClose = quick.incognito && intent.getBooleanExtra(EXTRA_WIPE, true);
-                quick.recordMode = quick.wipeOnClose ? 2 : 0;   // a page that leaves nothing behind is not recorded either
+                quick.recordMode = quick.wipeOnClose ? 2 : quick.recordMode;   // a page that leaves nothing behind is not recorded either
                 openPin(quick);
                 return !Sessions.active().isEmpty();
             }
@@ -644,7 +643,6 @@ public class SessionActivity extends Activity implements Session.Listener {
         for (int i = 0; i < freezePopups.length; i++) dismissFreeze(i);
         for (int i = 0; i < mirrors.length; i++) if (mirrors[i] != null) mirrors[i].release();
         dismissFloat();
-        dismissLocks();
         for (Session s : Sessions.all()) {
             s.removeListener(this);
             s.exitFullscreen();
@@ -658,7 +656,6 @@ public class SessionActivity extends Activity implements Session.Listener {
 
     @Override
     public void onBackPressed() {
-        if (allShownLocked()) return;   // locked: nothing gets through
         if (fullscreenSession != null) {
             fullscreenSession.exitFullscreen();
             return;
@@ -760,7 +757,7 @@ public class SessionActivity extends Activity implements Session.Listener {
             b.setActions(actions);
         }
         // From Android 12 the window shrinks by itself when you go Home with a page open.
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(!Sessions.active().isEmpty() && !allShownLocked() && !editing);
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(!Sessions.active().isEmpty() && !editing);
         return b;
     }
 
@@ -853,7 +850,7 @@ public class SessionActivity extends Activity implements Session.Listener {
 
     /** Shrinks the page in front into a small floating window, which also keeps Android from unloading the app. */
     private boolean enterPip() {
-        if (!canPip() || isInPictureInPictureMode() || Sessions.active().isEmpty() || allShownLocked()) return false;
+        if (!canPip() || isInPictureInPictureMode() || Sessions.active().isEmpty()) return false;
         if (editing) stopEdit();
         if (sheet != null) sheet.dismiss();
         pipRatio = 0;
@@ -872,7 +869,7 @@ public class SessionActivity extends Activity implements Session.Listener {
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         if (Build.VERSION.SDK_INT < 31) enterPip();
-        else if (canPip() && !Sessions.active().isEmpty() && !allShownLocked() && !editing) {
+        else if (canPip() && !Sessions.active().isEmpty() && !editing) {
             forceCrop();
             prepareMini();
         }
@@ -1047,9 +1044,6 @@ public class SessionActivity extends Activity implements Session.Listener {
             return true;
         });
         barItems.put("layout", layoutButton);
-        IconButton lock = new IconButton(this, IconButton.Icon.LOCK, "Lock this page against touches");
-        lock.setOnClickListener(v -> startPocketLock());
-        barItems.put("lock", lock);
         IconButton rotate = new IconButton(this, IconButton.Icon.ROTATE, "Force rotation: other way, then held, then normal");
         rotate.setOnClickListener(v -> forceRotation());
         barItems.put("rotate", rotate);
@@ -1093,7 +1087,10 @@ public class SessionActivity extends Activity implements Session.Listener {
 
         root.addView(chromeBox, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         chromeBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (b - t != ob - ot) chromeBox.post(this::applyBarOverlay);   // the bar's height changed: keep the page under it the same
+            if (b - t != ob - ot) {
+                chromeBox.post(this::applyBarOverlay);   // the bar's height changed: keep the page under it the same
+                for (Session a : Sessions.active()) a.scheduleLayoutCheck(1200);   // and make sure each page ended up with the size its area has now
+            }
         });
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (b - t != ob - ot) root.post(this::applyBarOverlay);        // the screen's height changed (rotation, keyboard): so does the page area
@@ -1229,10 +1226,6 @@ public class SessionActivity extends Activity implements Session.Listener {
 
     /** A tab was tapped: the page in front, or (with Split on) in or out of the split. */
     private void tabTapped(int slot) {
-        if (Sessions.get(slot).isLocked()) {
-            Toast.makeText(this, "That page is locked. Hold both circles on it to unlock.", Toast.LENGTH_SHORT).show();
-            return;
-        }
         if (split && (!splitSet.contains(slot) || (focus == slot && splitSet.size() > 1))) splitOrder = null;
         if (!split) {
             focus = slot;
@@ -1381,7 +1374,6 @@ public class SessionActivity extends Activity implements Session.Listener {
             grid.setOnSaved((k, v) -> {
                 Prefs.setSplitLayout(this, k, v);
                 updateFreeze();   // the covers follow the panes to where the divider left them
-                updateLocks();
             });
             for (Session s : shown) grid.addView(panes[s.slot]);
             paneHolder.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -1409,7 +1401,6 @@ public class SessionActivity extends Activity implements Session.Listener {
         updatePip();
         updateControls();
         updateFreeze();
-        updateLocks();
         boolean anyPrivate = false;
         for (Session a : Sessions.active()) anyPrivate |= a.privateDisplay() != null;
         // With the pages on private displays the keyboard types into an invisible box, so the app must not move or shrink for it.
@@ -1507,7 +1498,10 @@ public class SessionActivity extends Activity implements Session.Listener {
             lp.weight = weight;
             lp.topMargin = margin;
             paneStage.setLayoutParams(lp);
-            for (Session a : Sessions.active()) a.refit();   // the page area changed size: fit the page to it
+            for (Session a : Sessions.active()) {
+                a.refit();   // the page area changed size: fit the page to it
+                a.scheduleLayoutCheck(1200);
+            }
         }
         chromeBox.setElevation(overlay ? Ui.dp(this, 12) : 0f);
         chromeBox.setBackgroundColor(overlay ? Ui.withAlpha(Ui.BG, 0.82f) : Color.TRANSPARENT);
@@ -1527,7 +1521,7 @@ public class SessionActivity extends Activity implements Session.Listener {
             Session s = Sessions.get(i);
             tabs[i].setVisibility(s.isActive() ? View.VISIBLE : View.GONE);
             if (!s.isActive()) continue;
-            tabs[i].setText(s.label() + (s.isLocked() ? " (locked)" : ""));
+            tabs[i].setText(s.label());
             tabs[i].setSingleLine(true);
             tabs[i].setEllipsize(android.text.TextUtils.TruncateAt.END);
             Ui.tint(this, tabs[i], i == focus ? Ui.GREEN : split && splitSet.contains(i) ? 0xFF6B8F1F : 0);
@@ -1629,123 +1623,6 @@ public class SessionActivity extends Activity implements Session.Listener {
                 b.dismiss();
             } catch (RuntimeException ignored) {
                 // Already gone.
-            }
-        }
-    }
-
-    // ---- page lock ----------------------------------------------------------------------------------
-
-    /** Locks the page in front: its area ignores every touch until both circles are held. */
-    private void startPocketLock() {
-        Session f = front();
-        if (f == null) return;
-        if (f.isLocked()) {
-            Toast.makeText(this, "Hold both circles on the page to unlock it.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        f.setLocked(true);
-        if (sheet != null) sheet.dismiss();
-        if (split) {
-            // Keep the bar working on a page that is not locked.
-            for (Session s : members()) {
-                if (!s.isLocked()) {
-                    focus = s.slot;
-                    break;
-                }
-            }
-        }
-        rebuild();
-    }
-
-    /** Every page on screen is locked (then the bar and tabs are covered too and Back does nothing). */
-    private boolean allShownLocked() {
-        if (gridPages.isEmpty()) return false;
-        for (Session s : gridPages) if (!s.isLocked()) return false;
-        return true;
-    }
-
-    /**
-     * A locked page is covered by a window of its own (so the recording, which copies this activity's window, never shows
-     * it, and Step away's cover underneath is covered too). Touches stop there. When every page on screen is locked the
-     * cover takes the whole screen, bar included; with a split, only the locked page's area. To unlock, hold both circles at
-     * once for a moment.
-     */
-    private void updateLocks() {
-        dismissLocks();
-        if (inPip) return;
-        if (!allShownLocked()) hideNavigation(false);
-        paneHolder.post(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            View decor = getWindow().getDecorView();
-            boolean everything = allShownLocked();
-            hideNavigation(everything);
-            for (Session s : gridPages) {
-                if (!s.isLocked() || lockPopups[s.slot] != null) continue;
-                FrameLayout pane = panes[s.slot];
-                if (pane.getParent() == null || pane.getWidth() < 8 || decor.getWidth() < 8) continue;
-                int[] at = new int[2];
-                int w = pane.getWidth(), h = pane.getHeight();
-                if (everything) {
-                    at[0] = 0;
-                    at[1] = 0;
-                    w = decor.getWidth();
-                    h = decor.getHeight();
-                } else {
-                    pane.getLocationOnScreen(at);
-                }
-                final Session locked = s;
-                PocketLockView face = new PocketLockView(this, Prefs.visibleLock(this), () -> {
-                    locked.setLocked(false);
-                    updateLocks();
-                    updateControls();
-                    updatePip();
-                    Toast.makeText(this, "Unlocked", Toast.LENGTH_SHORT).show();
-                });
-                PopupWindow popup = new PopupWindow(face, w, h, false);
-                popup.setClippingEnabled(false);
-                try {
-                    popup.showAtLocation(decor, Gravity.TOP | Gravity.START, at[0], at[1]);
-                    lockPopups[s.slot] = popup;
-                } catch (RuntimeException ignored) {
-                    // The window is going away.
-                }
-            }
-        });
-        updateControls();
-        updatePip();
-    }
-
-    /**
-     * While the whole screen is locked the navigation buttons are hidden too (the status bar stays, as a way out and to see
-     * notifications). A swipe from the edge still brings them back for a moment.
-     */
-    private void hideNavigation(boolean hide) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController c = getWindow().getInsetsController();
-            if (c == null) return;
-            if (hide) {
-                c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                c.hide(android.view.WindowInsets.Type.navigationBars());
-            } else {
-                c.show(android.view.WindowInsets.Type.navigationBars());
-            }
-        } else {
-            View d = getWindow().getDecorView();
-            int base = d.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-            d.setSystemUiVisibility(hide ? base | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : base);
-        }
-    }
-
-    private void dismissLocks() {
-        for (int i = 0; i < lockPopups.length; i++) {
-            PopupWindow d = lockPopups[i];
-            lockPopups[i] = null;
-            if (d != null) {
-                try {
-                    d.dismiss();
-                } catch (RuntimeException ignored) {
-                    // Already gone.
-                }
             }
         }
     }

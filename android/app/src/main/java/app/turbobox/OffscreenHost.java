@@ -72,13 +72,17 @@ final class OffscreenHost {
         h = Math.max(16, Math.min(3000, h));
         if (dpi <= 0) dpi = densityDpi;   // the density is set when the display is made (a changed page size makes a new display), never changed under a live page
         if (display == null || (w == width && h == height && dpi == densityDpi)) return;
+        ImageReader fresh = null;
         try {
+            fresh = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+            display.resize(w, h, dpi);
+            // The recorded size only changes once the display took it: if it refuses, what is remembered still matches what is real, so the
+            // next size that is asked for is tried again instead of being taken for "already done".
             ImageReader old = reader;
-            reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+            reader = fresh;
             width = w;
             height = h;
             densityDpi = dpi;
-            display.resize(w, h, dpi);
             if (mirror != null && mirrorSurface != null) {
                 android.graphics.SurfaceTexture st = mirror.getSurfaceTexture();
                 if (st != null) st.setDefaultBufferSize(w, h);
@@ -93,8 +97,20 @@ final class OffscreenHost {
             fillDisplay();
             if (old != null) old.close();
         } catch (RuntimeException ignored) {
-            // The display is going away.
+            // The display is going away, or refused this size.
+            if (fresh != null && fresh != reader) fresh.close();
         }
+    }
+
+    /**
+     * Makes the page's view take its size again from the browser's point of view: the display is made two pixels shorter and, a moment
+     * later, its real size again. Used when the page reports a viewport that does not match its view (a stale layout).
+     */
+    void nudge() {
+        if (display == null || locked) return;
+        final int w = width, h = height;
+        resize(w, h - 2, 0);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> resize(w, h, 0), 150);
     }
 
     private boolean locked;   // the size is fixed by the page's workflow recording size: the window never resizes it

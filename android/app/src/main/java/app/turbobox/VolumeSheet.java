@@ -72,8 +72,8 @@ final class VolumeSheet {
     }
 
     private static LinearLayout row(Activity act, String name, float vol, java.util.function.Consumer<Float> apply) {
-        return Ui.sliderRow(act, name, Ui.pct(vol), 2f, vol, PinSheet.PURPLE, (v, fromUser) -> {
+        return Ui.boostRow(act, name, 2f, vol, PinSheet.PURPLE, (v, fromUser) -> {
             if (fromUser) apply.accept(v);
-        }, Ui::pct);
+        });
     }
 }

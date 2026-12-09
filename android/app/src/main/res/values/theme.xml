@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="tb_bg">#0B0B0E</color>
+    <color name="tb_bg">#11140C</color>
     <style name="Theme.TurboBox" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/tb_bg</item>
         <item name="android:statusBarColor">@color/tb_bg</item>
         <item name="android:navigationBarColor">@color/tb_bg</item>
+        <item name="android:windowAnimationStyle">@style/ScreenAnim</item>
+    </style>
+    <style name="SheetAnim" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_out</item>
+    </style>
+    <style name="ScreenAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_back_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_back_out</item>
     </style>
 </resources>

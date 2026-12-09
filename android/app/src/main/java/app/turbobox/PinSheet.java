@@ -3,6 +3,7 @@ package app.turbobox;
 import android.app.Activity;
 import android.app.Dialog;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.function.Consumer;
@@ -32,6 +33,18 @@ final class PinSheet {
 
     /** Adds every section for this page to {@code col}. {@code close} dismisses the sheet (for actions that need the page in view). */
     static void build(Activity act, LinearLayout col, Pin pin, Runnable close) {
+        build(act, col, pin, close, false);
+    }
+
+    /**
+     * The settings every new page starts with (Settings > Page settings): the same sections as a page's own, without what only makes
+     * sense for one running page (its workflows, picking an element, turning its sound on).
+     */
+    static void buildDefaults(Activity act, LinearLayout col, Pin template) {
+        build(act, col, template, () -> { }, true);
+    }
+
+    private static void build(Activity act, LinearLayout col, Pin pin, Runnable close, boolean template) {
         // ---- Privacy
         LinearLayout priv = Ui.section(act, col, IconButton.Icon.LOCK, "Privacy", PINK);
         priv.addView(Ui.switchRow(act, "Microphone", Prefs.noMic(act) ? "Blocked for the whole app (Settings > Privacy)" : "Off refuses the page, like pressing Block", pin.allowMic, PINK, (b, on) -> {
@@ -92,14 +105,6 @@ final class PinSheet {
             Session s = Sessions.forPin(pin.id);
             if (s != null) s.setMobile(on);
         }), Ui.lp(act, 0, 4));
-        look.addView(Ui.label(act, "Desktop browser it says it is"), Ui.lp(act, 8, 4));
-        look.addView(Ui.segmented(act, new String[]{"Chrome, Linux", "Chrome, Windows", "Edge, Windows", "Chrome, Mac"}, pin.identity, BLUE, which -> {
-            change(act, pin, p -> p.identity = which);
-            Session s = Sessions.forPin(pin.id);
-            if (s != null) s.setIdentity(which);
-        }), Ui.lp(act, 0, 4));
-        look.addView(Ui.hint(act, "For a site that turns this phone away (a meeting page, say). Desktop layout only; changing it reloads the page. "
-                + "A site that checks the connection itself, not the browser's words, cannot be fooled this way."), Ui.lp(act, 0, 8));
         look.addView(Ui.switchRow(act, "Cursor mode", "One finger moves a pointer, a tap clicks, two fingers scroll", pin.cursorMode, BLUE, (b, on) -> {
             change(act, pin, p -> p.cursorMode = on);
             Session s = Sessions.forPin(pin.id);
@@ -139,7 +144,7 @@ final class PinSheet {
         }));
 
         // ---- Workflows this page takes part in
-        PageWorkflows.section(act, col, pin, ORANGE);
+        if (!template) PageWorkflows.section(act, col, pin, ORANGE);
 
         // ---- Behaviour
         LinearLayout beh = Ui.section(act, col, IconButton.Icon.GEAR, "Behaviour", ORANGE);
@@ -161,6 +166,9 @@ final class PinSheet {
             change(act, pin, p -> p.recordMode = which);
         }));
 
+        beh.addView(closeWorkflowRow(act, pin), Ui.lp(act, 12, 0));
+
+        if (template) return;
         // ---- Tools
         LinearLayout tools = Ui.section(act, col, IconButton.Icon.TARGET, "Tools", PURPLE);
         android.widget.TextView pick = Ui.pill(act, "Pick an element (copy its selector)", 0);
@@ -186,11 +194,43 @@ final class PinSheet {
         tools.addView(vols, Ui.lp(act, 8, 0));
     }
 
+    /** "When this page closes": picks a workflow that starts by itself the moment the page is closed (by you, a timer or another workflow). */
+    private static LinearLayout closeWorkflowRow(Activity act, Pin pin) {
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Ui.label(act, "When this page closes"));
+        java.util.List<Workflow> flows = WorkflowStore.load(act);
+        Workflow chosen = WorkflowStore.find(act, pin.closeWorkflow);
+        TextView row = Ui.pill(act, chosen == null ? "Do nothing  \u203A" : "Run: " + chosen.name + "  \u203A", chosen == null ? 0 : ORANGE);
+        row.setOnClickListener(v -> {
+            java.util.List<String> names = new java.util.ArrayList<>();
+            names.add("Do nothing");
+            for (Workflow w : flows) names.add("Run: " + w.name);
+            new DimBuilder(act).setTitle("When this page closes")
+                    .setItems(names.toArray(new String[0]), (d, which) -> {
+                        String id = which == 0 ? "" : flows.get(which - 1).id;
+                        change(act, pin, p -> p.closeWorkflow = id);
+                        pin.closeWorkflow = id;
+                        row.setText(which == 0 ? "Do nothing  \u203A" : "Run: " + flows.get(which - 1).name + "  \u203A");
+                        Ui.tint(act, row, which == 0 ? 0 : ORANGE);
+                    }).show();
+        });
+        box.addView(row, Ui.lp(act, 4, 0));
+        box.addView(Ui.hint(act, flows.isEmpty() ? "Make a workflow first (Workflows on the home screen)."
+                : "Starts when the page is closed, whoever closes it. A workflow that closes pages itself never starts itself again."), Ui.lp(act, 4, 0));
+        return box;
+    }
+
     /**
      * Applies a change to the stored pin and, when the page is running, to the copy it holds (it saves that copy again
      * whenever one of its own settings moves, so the two must agree).
      */
     private static void change(Activity act, Pin pin, Consumer<Pin> edit) {
+        if (Pin.TEMPLATE_ID.equals(pin.id)) {   // the defaults for new pages: kept as one template, no page runs on it
+            edit.accept(pin);
+            PinDefaults.save(act, pin);
+            return;
+        }
         Pin stored = PinStore.find(act, pin.id);
         if (stored != null) {
             edit.accept(stored);

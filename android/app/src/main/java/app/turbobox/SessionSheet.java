@@ -82,11 +82,7 @@ final class SessionSheet implements Session.Listener {
         // A wide empty strip on the right: sliders take every drag that starts on them, so this is where a finger
         // can rest to scroll the sheet.
         col.setPadding(pad, Ui.dp(act, 18), Ui.dp(act, 64), Ui.dp(act, 28));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF121217);
-        float r = Ui.dpf(act, 24);
-        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        bg.setStroke(Ui.dp(act, 1), Ui.STROKE);
+        GradientDrawable bg = Ui.sheetBackground(act);
         col.setBackground(bg);
         scroll.addView(col, new ViewGroup.LayoutParams(-1, -2));
 

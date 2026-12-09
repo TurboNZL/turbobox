@@ -54,10 +54,24 @@ final class Dimmer implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityResumed(Activity a) {
         if (!(a instanceof SessionActivity)) apply(a, a.getWindow());
+        // A screen drawn before the theme was changed draws itself again with the new look. (The page screen is left alone: its
+        // pages are live; it takes the new look the next time it is opened.)
+        if (!(a instanceof SessionActivity)) {
+            Integer seen = DRAWN.get(a);
+            if (seen != null && seen != Ui.version) {
+                DRAWN.put(a, Ui.version);
+                a.recreate();
+                return;
+            }
+            DRAWN.put(a, Ui.version);
+        }
     }
+
+    private static final java.util.WeakHashMap<Activity, Integer> DRAWN = new java.util.WeakHashMap<>();
 
     @Override
     public void onActivityCreated(Activity a, Bundle b) {
+        DRAWN.put(a, Ui.version);
     }
 
     @Override

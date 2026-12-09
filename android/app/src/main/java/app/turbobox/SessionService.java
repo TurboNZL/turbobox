@@ -36,7 +36,9 @@ public class SessionService extends Service {
 
     private static final String CHANNEL_ID = "sessions";           // something is happening: pages, a timer, a workflow
     private static final String CHANNEL_STANDBY = "standby";        // nothing is: a quiet ongoing notice you can hide
-    private static final int NOTIFICATION_ID = 2;
+    private static final int NOTIFICATION_ID = 2;          // pages / workflows / saving
+    private static final int STANDBY_NOTIFICATION_ID = 3;   // the quiet standby notice: its own id, so it never inherits the other's channel or text
+    private int foregroundId;                                // the id the service is in the foreground with now (0 = none yet)
 
     private static SessionService instance;
 
@@ -49,7 +51,7 @@ public class SessionService extends Service {
     static boolean needed(Context c) {
         if (Prefs.stopped(c)) return false;
         // A recording that has just been stopped is still being written: the process must not be left to the system until it is done.
-        return Sessions.anyActive() || WorkflowRunner.anyRunning() || BufferRecorder.busy() || RecordingTranscribe.busy() || DigestMaker.busy() || Prefs.standby(c);
+        return Sessions.anyActive() || WorkflowRunner.anyRunning() || BufferRecorder.busy() || RecordingTranscribe.busy() || Prefs.standby(c);
     }
 
     /** Starts the service when something needs it, stops it when nothing does, and updates the notification. */
@@ -68,7 +70,10 @@ public class SessionService extends Service {
             app.stopService(i);
             // The page is gone: so is its notification, even if the service was already on its way out.
             NotificationManager nm = app.getSystemService(NotificationManager.class);
-            if (nm != null) nm.cancel(NOTIFICATION_ID);
+            if (nm != null) {
+                nm.cancel(NOTIFICATION_ID);
+                nm.cancel(STANDBY_NOTIFICATION_ID);
+            }
         }
     }
 
@@ -96,7 +101,18 @@ public class SessionService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_CLOSE_ALL.equals(action)) {
-            for (Session s : Sessions.active()) s.close("closed from the notification");
+            List<Session> open = Sessions.active();
+            if (open.isEmpty()) {
+                // The notification was left over (the app was restarted or stopped since): say so, and take it away.
+                android.widget.Toast.makeText(getApplicationContext(), "No page is open: TurboBox was not running it. Removed the old notification.",
+                        android.widget.Toast.LENGTH_LONG).show();
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                nm.cancel(NOTIFICATION_ID);
+            } else {
+                int n = open.size();
+                for (Session s : open) s.close("closed from the notification");
+                android.widget.Toast.makeText(getApplicationContext(), n == 1 ? "Page closed" : n + " pages closed", android.widget.Toast.LENGTH_SHORT).show();
+            }
         } else if (ACTION_TOGGLE_MUTE.equals(action)) {
             Sessions.toggleAllMuted();
         } else if (ACTION_STOP_STANDBY.equals(action)) {
@@ -123,10 +139,16 @@ public class SessionService extends Service {
         standby.setDescription("Shown while TurboBox is only waiting for a workflow. Turn it off here to hide it; Standby keeps working.");
         nm.createNotificationChannel(standby);
         Notification n = buildNotification();
-        if (starting) {
-            startForegroundCompat(n); // must happen within seconds of startForegroundService, even if we stop next
+        boolean idleNow = isIdle();
+        int id = idleNow ? STANDBY_NOTIFICATION_ID : NOTIFICATION_ID;
+        if (starting || foregroundId != id) {
+            // Must happen within seconds of startForegroundService, even if we stop next. Changing id (a page opened or the last one
+            // closed) also moves the service to the other notification, which takes the old one away: a notification never changes channel.
+            startForegroundCompat(id, n);
+            foregroundId = id;
+            nm.cancel(idleNow ? NOTIFICATION_ID : STANDBY_NOTIFICATION_ID);
         } else {
-            nm.notify(NOTIFICATION_ID, n);
+            nm.notify(id, n);
         }
         if (!need) {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -134,7 +156,7 @@ public class SessionService extends Service {
             return;
         }
         syncMediaSession();
-        boolean busy = Sessions.anyActive() || WorkflowRunner.anyRunning() || BufferRecorder.busy() || RecordingTranscribe.busy() || DigestMaker.busy();
+        boolean busy = Sessions.anyActive() || WorkflowRunner.anyRunning() || BufferRecorder.busy() || RecordingTranscribe.busy();
         if (busy) {
             if (!wakeLock.isHeld()) wakeLock.acquire();
             if (!wifiLock.isHeld()) wifiLock.acquire();
@@ -206,9 +228,9 @@ public class SessionService extends Service {
      * foreground when this service started), otherwise media playback, which still keeps a video playing and a
      * workflow clicking with the screen off.
      */
-    private void startForegroundCompat(Notification n) {
+    private void startForegroundCompat(int id, Notification n) {
         if (Build.VERSION.SDK_INT < 29) {
-            startForeground(NOTIFICATION_ID, n);
+            startForeground(id, n);
             return;
         }
         // Captioning a recording needs the microphone type to be heard by the speech service while the app is in the background; the
@@ -216,14 +238,19 @@ public class SessionService extends Service {
         boolean micOk = (!Prefs.noMic(this) || RecordingTranscribe.busy()) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         if (micOk) {
             try {
-                startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                         | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
                 return;
             } catch (RuntimeException e) {
                 // Started from the background: no microphone type allowed now.
             }
         }
-        startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+    }
+
+    /** Nothing is happening: only Standby keeps the service up. */
+    private static boolean isIdle() {
+        return !Sessions.anyActive() && !WorkflowRunner.anyRunning() && !BufferRecorder.busy() && !RecordingTranscribe.busy();
     }
 
     private Notification buildNotification() {
@@ -237,8 +264,8 @@ public class SessionService extends Service {
         }
         List<String> workflows = WorkflowRunner.statusLines();
         lines.addAll(workflows);
-        boolean saving = active.isEmpty() && workflows.isEmpty() && (BufferRecorder.busy() || RecordingTranscribe.busy() || DigestMaker.busy());
-        if (saving) lines.add(DigestMaker.busy() ? "Making a recap" : RecordingTranscribe.busy() ? "Captioning a recording" : "Saving the recording");
+        boolean saving = active.isEmpty() && workflows.isEmpty() && (BufferRecorder.busy() || RecordingTranscribe.busy());
+        if (saving) lines.add(RecordingTranscribe.busy() ? "Captioning a recording" : "Saving the recording");
         boolean idle = active.isEmpty() && workflows.isEmpty() && !saving;
         if (idle) {
             Object[] next = WorkflowScheduler.soonest(this);
@@ -250,7 +277,7 @@ public class SessionService extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent open = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE);
         String title = idle ? "TurboBox standby"
-                : active.isEmpty() ? (saving ? (DigestMaker.busy() ? "TurboBox - recap" : RecordingTranscribe.busy() ? "TurboBox - captioning" : "TurboBox - saving") : "TurboBox - workflow running")
+                : active.isEmpty() ? (saving ? (RecordingTranscribe.busy() ? "TurboBox - captioning" : "TurboBox - saving") : "TurboBox - workflow running")
                 : active.size() == 1 ? "TurboBox - 1 page" : "TurboBox - " + active.size() + " pages";
         Notification.Builder b = new Notification.Builder(this, idle ? CHANNEL_STANDBY : CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_box)

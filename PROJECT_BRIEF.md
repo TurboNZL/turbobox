@@ -3,7 +3,7 @@
 The long-lived "why and what": goals, who it is for, rules the app must keep, architecture, roadmap with done-criteria. `CLAUDE.md` is the running log; this file changes rarely.
 
 ## Privacy
-TurboBox has no server, no account, no analytics and no tracking. Everything stays on the phone: pages, sign-ins, recordings and captions. Optional AI features send text to a service only when the user adds a key and switches them on. The microphone and camera are used only when the user allows it, and a setting can forbid them for the whole install. This repository is public and must never contain details of any person who uses the app (see `CLAUDE.md`, "PRIVACY RULE").
+TurboBox has no server, no account, no analytics and no tracking. Everything stays on the phone: pages, sign-ins, recordings and captions. The microphone and camera are used only when the user allows it, and a setting can forbid them for the whole install. This repository is public and must never contain details of any person who uses the app (see `CLAUDE.md`, "PRIVACY RULE").
 
 ## Goal and user
 A phone as a quiet, reliable web-page box. TurboBox is an embedded browser that keeps a web page running with the screen off, with the phone's microphone on A2DP so a Bluetooth headset stays in high quality, plus pinned pages with several running at once, a recording buffer so a paused video can be caught up, and workflows that click through a page at a set time even with the screen off.
