@@ -31,6 +31,7 @@ final class IconButton extends TextView {
         int p = Ui.dp(c, 10);
         setPadding(p, p, p, p);
         Ui.tint(c, this, 0);
+        Ui.pressable(this);   // springy press, like every tappable shape
         setOnLongClickListener(v -> {
             android.widget.Toast.makeText(c, description, android.widget.Toast.LENGTH_SHORT).show();
             return true;

@@ -16,60 +16,22 @@ import android.widget.TextView;
 
 /** Shared sizes, colours and small view builders. The app is built from plain Views, like Tether. */
 final class Ui {
-    // The palette follows the chosen theme (Prefs.theme): 0 = Material 3 Expressive (the default), 1 = Liquid glass. Set by {@link #init}
-    // before any screen is drawn; a change bumps {@link #version}, and every open screen draws itself again when it is next shown.
-    static final int THEME_M3E = 0, THEME_GLASS = 1;
-    static final String[] THEME_NAMES = {"Material 3 Expressive", "Liquid glass"};
-    static int BG, CARD, STROKE, TEXT, DIM, FAINT, SHEET;
-    static int theme = THEME_M3E;
+    // The look is Material 3 Expressive: tonal surfaces tinted by the lime seed, large rounded shapes, springy motion.
+    static int BG = 0xFF11140C, CARD = 0xFF1E2217, STROKE = 0, TEXT = 0xFFE4E7D6, DIM = 0xFFC3C8B0, FAINT = 0xFF8D927F, SHEET = 0xFF23281B;
     static int version;
-    private static float radiusScale = 1.4f;
+    private static final float radiusScale = 1.5f;
 
     static final int GREEN = 0xFFA6E22E;       // TurboBox's own colour (the emblem): a lime, so it never reads as another app
     static final int AMBER = 0xFFFBBF24;
     static final int RED = 0xFFE10600;         // the engine red
 
-    static {
-        apply(THEME_M3E);
-    }
-
-    /** Reads the saved theme; called when the app starts and whenever the setting changes. */
+    /** Kept for the app start; there is one look now, so nothing is read. */
     static void init(Context c) {
-        int t = Prefs.theme(c);
-        if (t != theme) version++;
-        apply(t);
     }
 
-    private static void apply(int t) {
-        theme = t == THEME_GLASS ? THEME_GLASS : THEME_M3E;
-        if (theme == THEME_GLASS) {
-            // Liquid glass: a deep blue-violet backdrop, panels that are see-through with a bright edge, big soft corners.
-            BG = 0xFF0A1128;
-            CARD = 0x24FFFFFF;
-            STROKE = 0x40FFFFFF;
-            TEXT = 0xFFF4F6FF;
-            DIM = 0xFFB9C0DA;
-            FAINT = 0xFF8D96B8;
-            SHEET = 0xE0141C3C;
-            radiusScale = 1.3f;
-        } else {
-            // Material 3 Expressive: tonal surfaces tinted by the lime seed (no outlines), large rounded shapes.
-            BG = 0xFF11140C;
-            CARD = 0xFF1E2217;
-            STROKE = 0;
-            TEXT = 0xFFE4E7D6;
-            DIM = 0xFFC3C8B0;
-            FAINT = 0xFF8D927F;
-            SHEET = 0xFF23281B;
-            radiusScale = 1.5f;
-        }
-    }
-
-    /** The backdrop of a screen: the flat tonal colour, or the glass theme's soft gradient. */
+    /** The backdrop of a screen: the flat tonal colour. */
     static android.graphics.drawable.Drawable backdrop() {
-        if (theme != THEME_GLASS) return new android.graphics.drawable.ColorDrawable(BG);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF0A1128, 0xFF1B1245, 0xFF0B2A3A});
-        return g;
+        return new android.graphics.drawable.ColorDrawable(BG);
     }
 
     private Ui() {
@@ -123,33 +85,60 @@ final class Ui {
         return (color & 0x00FFFFFF) | (a << 24);
     }
 
-    /**
-     * A rounded shape. Corners follow the theme (rounder in both than a plain Material card); in the glass theme a see-through fill
-     * also gets a lighter top and a bright edge, so it reads as a pane of glass over the backdrop.
-     */
+    /** A rounded shape (rounder than a plain Material card). A radius of 100 or more is a full pill. */
     static GradientDrawable rounded(Context c, int fill, int stroke, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
-        int alpha = fill >>> 24;
-        if (theme == THEME_GLASS && alpha > 6 && alpha < 0xC0) {
-            g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-            g.setColors(new int[]{(fill & 0x00FFFFFF) | (Math.min(255, Math.round(alpha * 1.5f)) << 24), fill});
-            if (stroke == 0) stroke = 0x2EFFFFFF;
-        } else {
-            g.setColor(fill);
-        }
+        g.setColor(fill);
         g.setCornerRadius(dpf(c, radiusDp >= 100 ? radiusDp : radiusDp * radiusScale));
         if (stroke != 0) g.setStroke(dp(c, 1), stroke);
         return g;
     }
 
-    /** The background of a sheet that rises from the bottom: rounded on top, a bright edge in the glass theme. */
+    /** The background of a sheet that rises from the bottom: rounded on top. */
     static GradientDrawable sheetBackground(Context c) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(SHEET);
-        float r = dpf(c, theme == THEME_GLASS ? 32 : 36);
+        float r = dpf(c, 36);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        bg.setStroke(dp(c, 1), theme == THEME_GLASS ? 0x4DFFFFFF : STROKE);
+        if (STROKE != 0) bg.setStroke(dp(c, 1), STROKE);
         return bg;
+    }
+
+    /** A damped spring from 0 to 1 that overshoots and settles (the Material 3 Expressive "spatial" motion). */
+    static final class Spring implements android.animation.TimeInterpolator {
+        private final float damping, omega;
+
+        Spring(float dampingRatio, float cycles) {
+            damping = dampingRatio;
+            omega = (float) (2 * Math.PI * cycles);
+        }
+
+        @Override
+        public float getInterpolation(float t) {
+            if (t >= 1f) return 1f;
+            double wd = omega * Math.sqrt(1 - damping * damping);
+            double decay = Math.exp(-damping * omega * t);
+            return (float) (1 - decay * (Math.cos(wd * t) + damping * omega / wd * Math.sin(wd * t)));
+        }
+    }
+
+    static android.animation.TimeInterpolator spring() {
+        return new Spring(0.55f, 1.6f);
+    }
+
+    /** The bar's buttons pop in one after another, each from a little smaller, with a spring. */
+    static void popIn(ViewGroup... rows) {
+        int k = 0;
+        for (ViewGroup row : rows) {
+            for (int i = 0; i < row.getChildCount(); i++, k++) {
+                View ch = row.getChildAt(i);
+                ch.setScaleX(0.4f);
+                ch.setScaleY(0.4f);
+                ch.setAlpha(0f);
+                ch.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(Math.min(k, 12) * 28L).setDuration(520)
+                        .setInterpolator(spring()).start();
+            }
+        }
     }
 
     /** Springy press feedback (it shrinks a little under the finger and bounces back), the same on every tappable shape. Never takes the touch. */
@@ -165,7 +154,7 @@ final class Ui {
                 case android.view.MotionEvent.ACTION_CANCEL:
                     if (view.getElevation() > 0f) break;   // lifted by a drag (ReorderGrid): it settles itself
                     view.animate().cancel();
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(480).setInterpolator(spring()).start();
                     break;
                 default:
             }
@@ -209,8 +198,8 @@ final class Ui {
 
     static void tint(Context c, TextView t, int tint) {
         boolean plain = tint == 0;
-        t.setBackground(rounded(c, plain ? withAlpha(theme == THEME_GLASS ? Color.WHITE : TEXT, 0.12f) : withAlpha(tint, 0.30f),
-                plain ? STROKE : withAlpha(tint, theme == THEME_GLASS ? 0.55f : 0f), 100));
+        t.setBackground(rounded(c, plain ? withAlpha(TEXT, 0.12f) : withAlpha(tint, 0.30f),
+                plain ? STROKE : withAlpha(tint, 0f), 100));
     }
 
     static LinearLayout.LayoutParams match(int heightPx) {
@@ -274,13 +263,6 @@ final class Ui {
             w.setGravity(Gravity.BOTTOM);
             w.setDimAmount(0.45f);
             w.setWindowAnimations(R.style.SheetAnim);
-            if (theme == THEME_GLASS && Build.VERSION.SDK_INT >= 31) {
-                // The page behind the sheet is blurred when the phone allows it (cross-window blur); otherwise it is just dimmed.
-                android.view.WindowManager.LayoutParams lp = w.getAttributes();
-                lp.flags |= android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                lp.setBlurBehindRadius(40);
-                w.setAttributes(lp);
-            }
             w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
         return d;
@@ -389,7 +371,7 @@ final class Ui {
         android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(c);
         scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(c);
-        row.setBackground(rounded(c, withAlpha(theme == THEME_GLASS ? Color.WHITE : TEXT, 0.08f), STROKE, 100));
+        row.setBackground(rounded(c, withAlpha(TEXT, 0.08f), STROKE, 100));
         row.setPadding(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
         TextView[] chips = new TextView[labels.length];
         for (int i = 0; i < labels.length; i++) {
@@ -416,7 +398,7 @@ final class Ui {
     /** Full-width tabs (two or three): the chosen one is filled, and tapping another calls {@code l}. */
     static LinearLayout tabs(Context c, String[] labels, int selected, OnPick l) {
         LinearLayout row = new LinearLayout(c);
-        row.setBackground(rounded(c, withAlpha(theme == THEME_GLASS ? Color.WHITE : TEXT, 0.08f), STROKE, 100));
+        row.setBackground(rounded(c, withAlpha(TEXT, 0.08f), STROKE, 100));
         row.setPadding(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
         for (int i = 0; i < labels.length; i++) {
             final int at = i;

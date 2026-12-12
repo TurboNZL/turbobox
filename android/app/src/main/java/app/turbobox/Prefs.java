@@ -63,10 +63,6 @@ final class Prefs {
     static boolean displayFollows(Context c) { return sp(c).getBoolean("displayFollows", false); }
     static void setDisplayFollows(Context c, boolean v) { sp(c).edit().putBoolean("displayFollows", v).apply(); }
 
-    /** The look of the app: 0 Material 3 Expressive (default), 1 Liquid glass (see Ui). */
-    static int theme(Context c) { return sp(c).getInt("theme", 0); }
-    static void setTheme(Context c, int v) { sp(c).edit().putInt("theme", v).apply(); Ui.init(c); }
-
     // ---- standby: keep the foreground service up so scheduled workflows can use the microphone ----
     static boolean standby(Context c) { return sp(c).getBoolean("standby", false); }
     static void setStandby(Context c, boolean v) { sp(c).edit().putBoolean("standby", v).apply(); }

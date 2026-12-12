@@ -536,18 +536,6 @@ public class SettingsActivity extends Activity implements AppUpdater.Listener {
         stop.addView(stopBtn, Ui.lp(this, 4, 0));
         appCol.addView(stop, Ui.lp(this, 12, 0));
 
-        // Appearance (first thing on the Settings tab)
-        LinearLayout look = Ui.card(this);
-        look.addView(Ui.text(this, "Appearance", 17f, Ui.TEXT, "sans-serif-medium"));
-        look.addView(Ui.hint(this, "Material 3 Expressive: tonal surfaces, big rounded shapes, springy motion. Liquid glass: see-through panes over a soft "
-                + "gradient, with the page blurred behind a sheet when the phone allows it."), Ui.lp(this, 4, 8));
-        look.addView(Ui.segmented(this, Ui.THEME_NAMES, Prefs.theme(this), Ui.GREEN, which -> {
-            if (which == Prefs.theme(this)) return;
-            Prefs.setTheme(this, which);
-            recreate();
-        }));
-        appCol.addView(look, 0, Ui.lp(this, 4, 12));
-
         // Defaults for new pages (first thing on the Page settings tab)
         LinearLayout defaults = Ui.card(this);
         defaults.addView(Ui.text(this, "Defaults for new pages", 17f, Ui.TEXT, "sans-serif-medium"));

@@ -1455,6 +1455,17 @@ public class SessionActivity extends Activity implements Session.Listener {
         barRow2.setVisibility(n > 7 ? View.VISIBLE : View.GONE);
     }
 
+    /** The bar comes back: it drops in with a spring and its buttons pop in one after another (Material 3 Expressive). */
+    private void animateBarIn() {
+        if (chromeBox == null) return;
+        chromeBox.post(() -> {
+            chromeBox.animate().cancel();
+            chromeBox.setTranslationY(-Math.max(chromeBox.getHeight(), Ui.dp(this, 60)));
+            chromeBox.animate().translationY(0f).setDuration(560).setInterpolator(Ui.spring()).start();
+            Ui.popIn(barRow1, barRow2);
+        });
+    }
+
     private void updateHotkeys() {
         hotkeyRow.removeAllViews();
         for (Workflow w : WorkflowStore.load(this)) {
@@ -1559,7 +1570,9 @@ public class SessionActivity extends Activity implements Session.Listener {
         }
         dismissFloat();
         boolean hidden = Prefs.barHidden(this) && !inPip && !isFinishing();
+        boolean wasGone = chromeBox.getVisibility() == View.GONE;
         chromeBox.setVisibility(inPip || hidden ? View.GONE : View.VISIBLE);
+        if (wasGone && !hidden && !inPip && !isFinishing()) animateBarIn();
         applyBarOverlay();
         if (!hidden) return;
         View decor = getWindow().getDecorView();
@@ -1572,6 +1585,9 @@ public class SessionActivity extends Activity implements Session.Listener {
         button.setGravity(Gravity.CENTER);
         button.setContentDescription("Show the options bar");
         button.setBackground(Ui.rounded(this, Ui.withAlpha(Ui.GREEN, 0.92f), 0, 100));
+        button.setScaleX(0.3f);
+        button.setScaleY(0.3f);
+        button.animate().scaleX(1f).scaleY(1f).setDuration(520).setInterpolator(Ui.spring()).start();
         floatButton = new PopupWindow(button, size, size, false);
         floatButton.setClippingEnabled(false);
         final int maxX = Math.max(0, decor.getWidth() - size), maxY = Math.max(0, decor.getHeight() - size);

@@ -13,3 +13,6 @@ Pinned in `.turboengine.json`. What was taken, from where, and what was delibera
 
 ## Going the other way
 Candidates for the engine **once they have run on a device** (the engine takes code that already runs): a `web-session` module (Session, session.js, VirtualMic, InputRoute, MicTester, MicPreview), a `buffer-recorder` module (BufferRecorder, BufferStore), and `page-workflows` (WorkflowParser and the `T.step` half of session.js). Until then they live only here.
+
+## Pin history
+The pin was moved to engine `ab71166` (from `20a7dee`). What changed in the modules taken: `updaters` gained only the Electron update-feed notes and a blockmap helper (web/desktop, not used here); `logos` gained another app's emblem row; `release-pipeline` and `guides-and-docs` did not change. The `appearance` module changed too, but it themes web pages and is not taken. Nothing needed porting.
