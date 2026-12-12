@@ -19,7 +19,7 @@ TurboBox is a privacy-first app, and the repository is **public**. Therefore:
 - Don't waste their usage. Fact-check and double-check yourself; use web search liberally.
 - They write casually; reply in normal capitalised prose.
 - Put effort into verifying against real runs, not only unit tests.
-- A merged PR cannot take new work: restart the branch from main for follow-up changes. Commit trailers as the harness gives them.
+- No pull requests (the engine's policy since 2026-11-30, the owner's standing preference): sessions commit and push straight to `main`, and a push to `main` builds and publishes a release (docs-only changes do not). `auto-pr.yml` is gone. A compile error now shows on `main` (the release is created before the APK is built), so keep changes small. Commit trailers as the harness gives them.
 - Use generic examples in the app and docs (a video, a stream, a document, a check-in).
 - The embedded browser session is the reference behaviour. Do not "improve" it away.
 - Needs the app must meet, stated generically: pages that keep running with the screen off, a recording that can be caught up on, a Bluetooth headset that stays on its high-quality profile, and no microphone or camera use unless the user allows it.
@@ -53,7 +53,7 @@ test/live-ads.mjs                          the live-stream ad-break remover on i
 docs/guides/                               user guides, bundled as assets and shown in the app (Guides)
 docs/development/                          architecture, engine pin
 branding/, scripts/                        the logo (engine `logos` module); never edit icon files by hand
-.github/workflows/                         auto-pr, check (also on PRs), release (APK only)
+.github/workflows/                         check (also on PRs), release (APK only)
 ```
 
 ## What exists and is tested
@@ -99,4 +99,4 @@ Older, more detailed entries were removed from this file on purpose: they descri
 - **Themes and motion:** see ARCHITECTURE "Look and feel". Port candidates for the engine once run on a device: `Ui.Spring`, `ReorderGrid`, `Ui.boostRow`.
 - **Renderer loss and stale layout:** `Session.onRenderProcessGone` rebuilds the view instead of letting the app die; `Session.checkLayout` repairs a page whose viewport no longer matches its view. Both are written from reading the code, not reproduced on a device: keep them on the "not verified" list until seen working.
 - **Notifications:** two ids (pages/workflows and standby); "Close" with nothing open says so and removes the old notification.
-- **On close:** `Pin.closeWorkflow` runs a workflow when a page closes (not while it is already running).
+- **On close:** `Pin.closeWorkflow` runs a workflow on the still-open page and the page closes when it ends (`Session.requestClose`, used by the Close button, notification, home screen and hang-up timer; a 3 minute limit; a second close request closes at once; removal, stopping the app and workflow steps call `close` directly and skip it). Not run on a device.

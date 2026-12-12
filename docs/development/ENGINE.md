@@ -4,7 +4,7 @@ Pinned in `.turboengine.json`. What was taken, from where, and what was delibera
 
 | Module | Taken | Where it lives here | Differences |
 |---|---|---|---|
-| `release-pipeline` | yes | `.github/workflows/auto-pr.yml`, `check.yml`, `release.yml` | Only the APK job (no desktop, no server). `check.yml` also runs on pull requests (this app was written without a Gradle run). Signing: the four `ANDROID_*` secrets when present, else the committed keystore. |
+| `release-pipeline` | yes | `.github/workflows/check.yml`, `release.yml` (`auto-pr.yml` was dropped: direct push to `main`, as the engine now advises) | Only the APK job (no desktop, no server). `check.yml` also runs on pull requests (this app was written without a Gradle run). Signing: the four `ANDROID_*` secrets when present, else the committed keystore. |
 | `updaters` | yes (Android part) | `AppUpdater.java`, `Releases.java`, `SettingsActivity` card, `file_paths.xml`, FileProvider and `REQUEST_INSTALL_PACKAGES` in the manifest | **A Java port** of the Kotlin files (this app has no Kotlin plugin). Same rules: the release list (pre-releases count, drafts skipped), the token never goes to the redirect target, first release with an `.apk`. `ReleasesTest` is the Kotlin `Releases` tested on the JVM. |
 | `guides-and-docs` | yes | `docs/guides/` (bundled by Gradle `copyGuides`), `HelpActivity` | The engine's reader is a React tab; this one is a small Spannable renderer. |
 | `logos` | yes | `branding/logo.json`, `branding/emblems/box.json`, `scripts/` | Emblem `box`, colour `#a6e22e`. The engine's `logos` module lists it. |
