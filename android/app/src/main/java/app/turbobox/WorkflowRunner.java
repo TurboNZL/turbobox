@@ -97,7 +97,23 @@ final class WorkflowRunner {
         return RUNS.containsKey(workflowId + ":" + pinId);
     }
 
+    private static final Map<String, Runnable> WHEN_DONE = new HashMap<>();
+
+    /** Runs a workflow on one page (whatever pages it lists) and calls {@code done} when that run ends, successful or not. False: not started. */
+    static boolean startForPage(Context context, String workflowId, String pinId, Runnable done) {
+        String key = workflowId + ":" + pinId;
+        if (pageBusy(workflowId, pinId)) return false;
+        WHEN_DONE.put(key, done);
+        boolean ok = startInternal(context, workflowId, false, java.util.Collections.singleton(pinId), false, true);
+        if (!ok) WHEN_DONE.remove(key);
+        return ok;
+    }
+
     private static boolean startInternal(Context context, String workflowId, boolean manual, java.util.Collection<String> only, boolean skipOwnSchedule) {
+        return startInternal(context, workflowId, manual, only, skipOwnSchedule, false);
+    }
+
+    private static boolean startInternal(Context context, String workflowId, boolean manual, java.util.Collection<String> only, boolean skipOwnSchedule, boolean anyPage) {
         Context app = context.getApplicationContext();
         Workflow wf = WorkflowStore.find(app, workflowId);
         if (wf == null) return false;
@@ -116,7 +132,7 @@ final class WorkflowRunner {
             return false;
         }
         List<String> ids = new ArrayList<>();
-        for (String id : wf.pinIds) {
+        for (String id : anyPage && only != null ? new ArrayList<>(only) : wf.pinIds) {
             if (PinStore.find(app, id) == null) continue;
             if (only != null && !only.contains(id)) continue;
             if (skipOwnSchedule && wf.hasOwnSchedule(id)) continue;
@@ -510,6 +526,8 @@ final class WorkflowRunner {
             }
             releaseIfIdle();
             if (!ok) group.failures.add(group.runs > 1 ? pinName() + ": " + message : message);
+            Runnable then = WHEN_DONE.remove(wf.id + ":" + pinId);
+            if (then != null) then.run();
             if (--group.open <= 0) {
                 boolean allOk = group.failures.isEmpty();
                 report(allOk, allOk ? "done" : String.join("\n", group.failures));

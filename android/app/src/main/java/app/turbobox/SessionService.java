@@ -110,8 +110,8 @@ public class SessionService extends Service {
                 nm.cancel(NOTIFICATION_ID);
             } else {
                 int n = open.size();
-                for (Session s : open) s.close("closed from the notification");
-                android.widget.Toast.makeText(getApplicationContext(), n == 1 ? "Page closed" : n + " pages closed", android.widget.Toast.LENGTH_SHORT).show();
+                for (Session s : open) s.requestClose("closed from the notification");
+                android.widget.Toast.makeText(getApplicationContext(), n == 1 ? "Closing the page (tap Close again to skip its on-close workflow)" : "Closing " + n + " pages", android.widget.Toast.LENGTH_SHORT).show();
             }
         } else if (ACTION_TOGGLE_MUTE.equals(action)) {
             Sessions.toggleAllMuted();

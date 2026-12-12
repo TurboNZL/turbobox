@@ -1634,12 +1634,12 @@ public class SessionActivity extends Activity implements Session.Listener {
         Session s = front();
         if (s == null) return;
         if (s.pin() == null || !s.pin().confirmClose) {
-            s.close("you closed the page");
+            s.requestClose("you closed the page");
             return;
         }
         new DimBuilder(this)
                 .setTitle("Close " + s.title() + "?")
-                .setPositiveButton("Close page", (d, w) -> s.close("you closed the page"))
+                .setPositiveButton("Close page", (d, w) -> s.requestClose("you closed the page"))
                 .setNegativeButton("Keep it open", null)
                 .show();
     }

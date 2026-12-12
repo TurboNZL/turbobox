@@ -271,7 +271,7 @@ public class MainActivity extends Activity {
             TextView close = Ui.pill(this, "Close", Ui.RED);
             close.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
             close.setOnClickListener(v -> {
-                s.close("closed from the home screen");
+                s.requestClose("closed from the home screen");
                 render();
             });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

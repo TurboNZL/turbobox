@@ -493,8 +493,7 @@ final class Session {
             if (left <= 0) {
                 Runnable done = hangupDone;
                 hangupDone = null;
-                close("hang-up timer reached");
-                if (done != null) done.run();
+                requestClose("hang-up timer reached", done);
                 return;
             }
             for (Listener l : listeners) l.onTimer(Session.this, left);
@@ -1168,6 +1167,9 @@ final class Session {
         main.removeCallbacks(tick);
         hangupAt = 0;
         hangupDone = null;
+        closingViaWorkflow = false;
+        closeNow = null;
+        if (timeoutClose != null) main.removeCallbacks(timeoutClose);
         wfLock = false;
         muted = false;
         vmic.setMuted(false);
@@ -1195,22 +1197,57 @@ final class Session {
             l.onClosed(this, reason);
         }
         SessionService.ensure(app);
-        runCloseWorkflow(reason);
     }
 
+    private boolean closingViaWorkflow;
+    private Runnable timeoutClose;
+    private Runnable closeNow;   // ends the on-close wait and closes the page
+
     /**
-     * The page's "When this page closes" workflow (page settings). It does not start for a page that was only removed or because TurboBox
-     * was stopped, nor while it is already running (so a workflow that closes pages itself, or pages that share it, cannot start it in a loop).
+     * Closes the page the way a person or a timer asks for it: when the page has a "When this page closes" workflow, that runs first
+     * on the still-open page and the page is closed when it ends (or fails, or after a time limit); otherwise it closes at once.
+     * {@code after} runs once the page is closed. Used for the Close button, the notification, the home screen and the hang-up timer;
+     * removal, stopping the app and workflow steps call {@link #close} directly and never start the workflow.
      */
-    private void runCloseWorkflow(String reason) {
-        final Pin closed = pin;
-        if (closed == null || closed.closeWorkflow == null || closed.closeWorkflow.isEmpty() || Prefs.stopped(app)) return;
-        if (reason != null && (reason.equals("TurboBox was stopped") || reason.equals("pin removed") || reason.equals("its profile was removed"))) return;
-        final String id = closed.closeWorkflow;
-        main.post(() -> {
-            if (WorkflowRunner.isRunning(id) || WorkflowStore.find(app, id) == null) return;
-            WorkflowRunner.start(app, id, false);
-        });
+    void requestClose(String reason, Runnable after) {
+        if (!active) return;
+        final Pin closing = pin;
+        final String id = closing == null ? null : closing.closeWorkflow;
+        if (closingViaWorkflow || id == null || id.isEmpty() || Prefs.stopped(app) || !Prefs.workflowsOn(app)
+                || WorkflowRunner.isRunning(id) || WorkflowStore.find(app, id) == null) {
+            if (closingViaWorkflow) {
+                // Asked again while the workflow still works: that means "close now".
+                Runnable now = closeNow;
+                if (now != null) now.run();
+                return;
+            }
+            close(reason);
+            if (after != null) after.run();
+            return;
+        }
+        closingViaWorkflow = true;
+        hangupAt = 0;   // a running timer must not close the page again while the workflow works
+        main.removeCallbacks(tick);
+        final boolean[] done = {false};
+        final Runnable finish = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            closingViaWorkflow = false;
+            closeNow = null;
+            main.removeCallbacks(timeoutClose);
+            if (active) close(reason);
+            if (after != null) after.run();
+        };
+        closeNow = finish;
+        timeoutClose = finish;
+        main.postDelayed(finish, 3 * 60_000L);   // a stuck workflow cannot keep the page open for ever
+        if (!WorkflowRunner.startForPage(app, id, closing.id, () -> main.post(finish))) {
+            main.post(finish);
+        }
+    }
+
+    void requestClose(String reason) {
+        requestClose(reason, null);
     }
 
     // ---- workflows -----------------------------------------------------------------------------
